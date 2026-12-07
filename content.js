@@ -107,26 +107,10 @@ window.LEVELS = [
  ]}
 ];
 
-window.IELTS = {
- part1:[
-  {id:'hometown',en:'Hometown',bn:'নিজের এলাকা'},{id:'work-study',en:'Work or studies',bn:'কাজ বা পড়াশোনা'},
-  {id:'home',en:'Your home',bn:'তোমার বাসা'},{id:'food',en:'Food and cooking',bn:'খাবার ও রান্না'},
-  {id:'weather',en:'Weather',bn:'আবহাওয়া'},{id:'free-time',en:'Free time',bn:'অবসর'},
-  {id:'friends',en:'Friends',bn:'বন্ধু'},{id:'phones',en:'Mobile phones',bn:'মোবাইল ফোন'},
-  {id:'shopping',en:'Shopping',bn:'কেনাকাটা'},{id:'travel',en:'Travel',bn:'ভ্রমণ'}
- ],
- part2:[
-  {id:'c1',title:'Describe a person who has influenced you.',points:['who this person is','how you know them','what they have done','and explain why they have influenced you'],p3:'Role models and influence in society'},
-  {id:'c2',title:'Describe a place in Bangladesh you would like to visit.',points:['where it is','how you know about it','what you would do there','and explain why you would like to visit it'],p3:'Tourism and travel'},
-  {id:'c3',title:'Describe a skill you learned that you are proud of.',points:['what the skill is','when and how you learned it','how difficult it was','and explain why you are proud of it'],p3:'Learning skills and education'},
-  {id:'c4',title:'Describe a memorable festival or celebration you attended.',points:['what it was','where and when it took place','who you were with','and explain why it was memorable'],p3:'Festivals and traditions'},
-  {id:'c5',title:'Describe a book or film that made you think.',points:['what it was','when you read or watched it','what it was about','and explain why it made you think'],p3:'Reading, films and media'},
-  {id:'c6',title:'Describe a time you helped someone.',points:['who you helped','what the situation was','how you helped','and explain how you felt afterwards'],p3:'Helping others and volunteering'},
-  {id:'c7',title:'Describe a piece of technology you use every day.',points:['what it is','when you started using it','what you use it for','and explain how your life would change without it'],p3:'Technology and daily life'},
-  {id:'c8',title:'Describe a goal you want to achieve in the future.',points:['what the goal is','when you decided on it','what you are doing to achieve it','and explain why it is important to you'],p3:'Ambition and success'}
- ]
-};
+/* window.IELTS now lives in ielts.js: 50 topics for Part 1, 50 cue cards
+   for Part 2 and 50 discussion topics for Part 3. */
 
+/* Topic of the day: [English topic, Bangla] */
 window.DAILY = [
  ['My favourite festival','আমার প্রিয় উৎসব'],['My hometown','আমার এলাকা'],['A person I admire','যাকে আমি শ্রদ্ধা করি'],['Rainy season','বর্ষাকাল'],
  ['My dream job','আমার স্বপ্নের চাকরি'],['Cricket in Bangladesh','বাংলাদেশে ক্রিকেট'],['Dhaka traffic','ঢাকার যানজট'],['Online classes','অনলাইন ক্লাস'],
@@ -137,3 +121,4 @@ window.DAILY = [
  ['My family traditions','আমার পরিবারের ঐতিহ্য'],['Street food','স্ট্রিট ফুড'],['Climate change','জলবায়ু পরিবর্তন'],['My childhood','আমার শৈশব'],
  ['Public transport','গণপরিবহন'],['A skill I want to learn','যে দক্ষতা শিখতে চাই']
 ];
+

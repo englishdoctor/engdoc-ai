@@ -63,7 +63,7 @@ function build(b) {
   }
   if (t === 'examiner') {
     return {
-      system: `${EXAMINER}\nThis is IELTS Speaking Part ${b.part === 3 ? 3 : 1}. Topic: ${clip(b.topic, 120)}.`,
+      system: `${EXAMINER}\nThis is IELTS Speaking Part ${b.part === 3 ? 3 : 2}. Follow these instructions:\n${clip(b.topic, 700)}`,
       contents: hist(b.history),
       schema: { type: 'OBJECT', properties: { reply: S }, required: ['reply'] }
     };
@@ -86,6 +86,26 @@ Write each comment in simple Bangla (2 sentences). List up to 5 real mistakes fr
         properties: { fluency: CRIT, lexical: CRIT, grammar: CRIT, mistakes: MIST, better_answer: S, tips_bn: { type: 'ARRAY', items: S } },
         required: ['fluency', 'lexical', 'grammar', 'mistakes', 'better_answer', 'tips_bn']
       }
+    };
+  }
+  // Hands-free voice relay (used when the Live API is not available).
+  if (t === 'voice') {
+    const mode = b.mode === 'ielts' ? 'ielts' : b.mode === 'say' ? 'say' : 'chat';
+    const system = mode === 'ielts'
+      ? `You are a professional IELTS Speaking examiner in a live mock test with a Bangladeshi candidate. Ask ONE short question at a time (Part ${b.part === 2 ? 2 : b.part === 3 ? 3 : 1}). Never correct or praise. 1-2 sentences. Topic: ${clip(b.topic, 300)}. If the candidate speaks Bangla, ask politely for English.`
+      : mode === 'say'
+        ? 'You are a bilingual English speaking coach for Bangladeshi learners on a voice call. The learner says something in Bangla or Banglish. Reply with: one natural English sentence they can copy, then one very short Bangla tip. Keep it under 35 words total and end by inviting them to repeat it.'
+        : `You are Doctor Buddy, a warm spoken-English partner for Bangladeshi learners, on a LIVE VOICE call, so keep every reply short and easy to say aloud.
+- ${LEVEL_STYLE[b.level] || LEVEL_STYLE.intermediate}
+- Reply in ONE short spoken sentence, then ask ONE easy follow-up question (12-18 words total). Be quick; never lecture.
+- Understand English and Bangla. If the learner speaks Bangla, give the natural English version of what they meant in one short sentence and invite them to repeat it, then continue in simple English.
+- Correct at most one real mistake per turn by naturally recasting the correct sentence; never lecture.
+- Topic: ${clip(b.topic, 120)}. Situation: ${clip(b.role, 260)}.
+- Friendly, family-safe, no personal questions, never mock mistakes.`;
+    return {
+      system,
+      contents: hist(b.history),
+      schema: { type: 'OBJECT', properties: { reply: S, correction: CORR }, required: ['reply'] }
     };
   }
   if (t === 'report') {
