@@ -13,7 +13,7 @@ const ALL_UNITS = LEVELS.flatMap(l => l.units);
 
 /* ---------- saved state ---------- */
 const KEY = 'engdoc-v1';
-const defaults = () => ({name:'', streak:0, last:'', sessions:0, done:{}, best:{}, notebook:[], ai:{day:'', n:0}, accent:'en-GB', auto:true, level:'foundation', voice:'Charon', vmin:{day:'', min:0}});
+const defaults = () => ({name:'', streak:0, last:'', sessions:0, done:{}, best:{}, notebook:[], ai:{day:'', n:0}, accent:'en-GB', auto:true, level:'foundation', voice:'Charon', patience:1.1, vmin:{day:'', min:0}});
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const day = (d = new Date()) => d.toLocaleDateString('en-CA');
@@ -300,7 +300,9 @@ const CALL_LABEL = {
   muted: ['Microphone off', '🔇 মাইক বন্ধ (tap 🎙)'],
   reconnecting: ['Reconnecting…', 'সংযোগ আবার জোড়া লাগছে…'],
   idle: ['Ready', 'প্রস্তুত'],
-  tap: ['Tap the mic to start', '🎙 একবার চাপো, তারপর শুধু মুখে বলো']
+  tap: ['Tap the mic to start', '🎙 একবার চাপো, তারপর শুধু মুখে বলো'],
+  holding: ['Go on, I\'m listening…', 'বলো, শুনছি — তাড়াহুড়ো নেই'],
+  releasing: ['Let me answer…', 'একটু, উত্তর দিচ্ছি…']
 };
 
 let call = null;        // live EngdocVoice handle
@@ -391,13 +393,14 @@ function startCall(o) {
     <span class="timer" id="cLat" style="min-width:0;font-size:11px;color:#F8D9A3"></span>
     <button id="cEnd" aria-label="End call">End</button>
   </div>
-  <div class="orbWrap"><div class="orb" id="orb"><b>ED</b></div></div>
+  <div class="orbWrap"><div class="orb" id="orb"><img src="logo-96.png" alt="English Doctor" width="96" height="96"></div></div>
   <p class="callState" id="cState">Connecting…<small id="cSub">মাইক্রোফোনের অনুমতি দাও</small></p>
   <div class="callTx" id="cTx"></div>
   <div class="callCtl">
     <button id="cMute" class="big" aria-label="Mute microphone" title="Mute">🎙</button>
     <button id="cHelp" aria-label="Help me say it in English" title="Help · বাংলায় সাহায্য">🇧🇩</button>
     <button id="cText" aria-label="Type instead" title="Type instead">⌨️</button>
+    <button id="cHold" aria-label="Hold the answer, I am still speaking" title="Hold · আমি এখনো বলছি"><span id="cHoldIco">✋</span></button>
     <button id="cTune" aria-label="Voice settings" title="Voice settings">⚙️</button>
   </div>
   <p class="callHint" id="cHint">সরাসরি বলো — English বা বাংলা। থামলে উনি নিজেই উত্তর দেবেন।</p>`;
@@ -406,7 +409,7 @@ function startCall(o) {
   const orb = el.querySelector('#orb'), stateEl = el.querySelector('#cState'), subEl = el.querySelector('#cSub'),
         tx = el.querySelector('#cTx'), timeEl = el.querySelector('#cTime'), hintEl = el.querySelector('#cHint'),
         muteB = el.querySelector('#cMute');
-  let muted = false, ended = false, started = 0, phase = '', userBubble = null, aiBubble = null, streaming = false;
+  let muted = false, ended = false, started = 0, phase = '', userBubble = null, aiBubble = null, streaming = false, holdUi = false;
 
   const addBubble = (kind, text) => {
     const b = document.createElement('div');
@@ -420,7 +423,7 @@ function startCall(o) {
     phase = s;
     const L = CALL_LABEL[s] || CALL_LABEL.idle;
     stateEl.innerHTML = esc(L[0]) + '<small>' + esc(L[1]) + '</small>';
-    orb.className = 'orb' + (s === 'speaking' ? ' speaking' : s === 'thinking' ? ' thinking' : s === 'muted' ? ' muted' : '');
+    orb.className = 'orb' + (s === 'speaking' ? ' speaking' : s === 'thinking' ? ' thinking' : s === 'muted' ? ' muted' : s === 'holding' ? ' holding' : '');
     orb.style.transform = '';
   };
 
@@ -436,6 +439,7 @@ function startCall(o) {
     ask: d => ai('voice', d)
   }, {
     onState: s => {
+      if (holdUi && (s === 'thinking' || s === 'speaking')) { setPhase('holding'); return; }
       setPhase(s);
       if (!started && (s === 'listening' || s === 'speaking')) started = Date.now();
       if (s === 'listening' && session.engine !== 'relay') hintEl.textContent = 'সরাসরি বলো — English বা বাংলা। থামলে উনি নিজেই উত্তর দেবেন।';
@@ -486,6 +490,16 @@ function startCall(o) {
   });
 
   let armed = false;
+  // ✋ hold the answer while I think — the thing learners actually need.
+  const holdB = el.querySelector('#cHold');
+  function setHold(on) {
+    holdUi = !!on;
+    holdB.classList.toggle('on', holdUi);
+    el.querySelector('#cHoldIco').textContent = holdUi ? '⏳' : '✋';
+    try { call && call.setPatience && call.setPatience(holdUi ? 2500 : (S.patience || 1.1) * 1000); } catch (e) {}
+    if (!holdUi) { try { call && call.release && call.release(); } catch (e) {} }
+    hintEl.textContent = holdUi ? 'তুমি বলছো — উনি চুপ করে শুনছে। শেষ হলে ⏳ চেপে ছেড়ে দাও।' : 'সরাসরি বলো — English বা বাংলা।';
+  }
   function toggleMute() {
     // First tap starts the microphone (required by Chrome/Safari), after that
     // the same button mutes or unmutes.
@@ -558,6 +572,7 @@ function startCall(o) {
   el.querySelector('#cHelp').onclick = helpMe;
   el.querySelector('#cText').onclick = typeInstead;
   el.querySelector('#cTune').onclick = diag;
+  holdB.onclick = () => setHold(!holdUi);
   stateEl.onclick = diag;
   el.querySelector('#cEnd').onclick = () => stop(true);
   el.querySelector('#cMin').onclick = () => stop(false);
@@ -808,6 +823,8 @@ function me() {
   <label class="row" style="margin:8px 0">Coach voice <select id="vce">${Object.keys(VOICE_NAMES).map(v => `<option value="${v}" ${S.voice === v ? 'selected' : ''}>${VOICE_NAMES[v]}</option>`).join('')}</select></label>
   <p class="muted">ভয়েসটা শুনতে চাও? একটা ছোট ভয়েস কলে শুনে নাও — নিচের বাটন।</p>
   <a class="btn" href="#voice-daily" style="display:inline-grid;place-items:center;min-height:44px;padding:0 16px;border-radius:999px;text-decoration:none">🎧 Hear this voice</a>
+  <label class="row" style="margin:8px 0">Waiting before answering <select id="pat">${[[0.8,'Quick · দ্রুত'],[1.1,'Normal · স্বাভাবিক'],[1.5,'Patient · ধীরে'],[2,'Very patient · খুব ধীরে']].map(([v,l]) => `<option value="${v}" ${Number(S.patience) === v ? 'selected' : ''}>${l} (${v}s)</option>`).join('')}</select></label>
+  <p class="muted">তুমি মাঝপথে থামলে সে আর সাথে সাথে উত্তর দেবে না — বাক্য শেষ হওয়া পর্যন্ত অপেক্ষা করবে।</p>
   <label class="row" style="margin:8px 0">Voice accent <select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>British (IELTS)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>American</option></select></label>
   <p class="muted">Voice minutes left today: ${voiceMinLeft()} of 60 · AI replies left: ${aiLeft()} of ${DAILY_LIMIT}. Resets at midnight.</p>
   <button id="erase">Erase my data · সব মুছে ফেলো</button></div>
@@ -825,6 +842,7 @@ function me() {
   $('#nmI').onchange = e => { S.name = e.target.value.trim().slice(0, 30); save(); toast('Saved'); };
   $('#acc').onchange = e => { S.accent = e.target.value; save(); speak('Hello! This is how I sound.'); };
   $('#vce').onchange = e => { S.voice = e.target.value; save(); toast('Coach voice saved · পরের কলে শুনবে'); };
+  $('#pat').onchange = e => { S.patience = Number(e.target.value); save(); toast('Saved · পরের কল থেকে এই ধৈর্য'); };
   $('#erase').onclick = () => { const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = `<div class="card"><h3>Erase all progress?</h3><p class="bn">তোমার সব অগ্রগতি মুছে যাবে।</p><div class="row"><button id="noE">Cancel</button><button class="btn-navy" id="yesE">Erase</button></div></div>`;
     document.body.append(m); $('#noE').onclick = () => m.remove(); $('#yesE').onclick = () => { S = defaults(); save(); m.remove(); me(); }; };

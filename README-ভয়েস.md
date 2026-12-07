@@ -84,6 +84,13 @@ GEMINI_API_KEY=your_key node dev/server.js   # → http://localhost:3000
 
 ---
 
+## ৩.০ লোগো
+
+অ্যাপের হেডার, হোম স্ক্রিন আইকন, ভয়েস কলে ঘুরতে থাকা বৃত্তের ভেতরে — সব জায়গায় এখন
+**English Doctor লোগো** (`logo-96.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`,
+`maskable-512.png`)। ফোনে পুরোনো আইকন দেখালে অ্যাপটা একবার আনইনস্টল করে আবার "Add to Home
+Screen" করো — ব্রাউজার তখন নতুন আইকন নেবে।
+
 ## ৩.১ কণ্ঠ পরিবর্তন (ভারী পুরুষ কণ্ঠ)
 
 - ডিফল্ট কোচ এখন **Imran** — Google-এর সবচেয়ে ভারী/গভীর পুরুষ কণ্ঠ (`Charon`)।
@@ -105,6 +112,23 @@ GEMINI_API_KEY=your_key node dev/server.js   # → http://localhost:3000
 
 `/api/live` এখন **`?warm=1`** সাপোর্ট করে (টোকেন আগেই তৈরি) এবং Call-এর লেটেন্সি জমা রাখে —
 `https://YOUR-APP/api/live` খুললে `last_latency` দেখতে পাবে। বা ভালো: কলের উপরে ⚡ চিপ।
+
+## ৩.৩ "কথা শেষ করার আগেই উত্তর দিয়ে ফেলে" — এখন ধৈর্য ধরে শোনে
+
+আগে ছোট একটা পজ (ন্যানো-সেকেন্ড) হলেই সার্ভার ধরে নিত বাক্য শেষ। এখন তিন স্তরে ঠিক করা:
+
+1. **সার্ভারের VAD ("patient listening")**: `silenceDurationMs: 1200` — সত্যিকারের ~১.২ সেকেন্ড
+   নীরবতা হলে তবেই টার্ন শেষ; `endOfSpeechSensitivity: LOW` (শব্দ শেষ হয়েছে বলে তাড়াহুড়ো করে না),
+   `prefixPaddingMs: 300` (বাক্যের শুরুটা কেটে যায় না)।
+2. **ব্রাউজারের পেশেন্স** (`voice.js`): মাইক সবসময় স্ট্রিম হয়, কিন্তু `audioStreamEnd`/ইন্টারাপ্ট
+   সিগন্যাল পাঠানো হয় না যতক্ষণ না আসল পজ হয়; `holding` ফ্ল্যাগ দিয়ে UI "Go on, I'm listening…"
+   দেখায়, "Thinking" নয়। মিউট করলেও টার্ন শেষ হয় না।
+3. **প্রম্পট**: কোচকে বলা আছে — "learner pauses mid-sentence; wait for a real pause; never treat
+   a tiny pause as the end; if you must speak, only say 'Take your time'."
+
+নিজের মতো ঠিক করতে: **Me → Settings → Waiting before answering** — Quick (0.8s) / Normal (1.1s) /
+Patient (1.5s) / Very patient (2s)। কলে **✋** চাপলে ২.৫ সেকেন্ড ধৈর্য (ভাবার সময়), আবার চাপলে
+স্বাভাবিক — সাথে সাথে উত্তরও চাইলে ছেড়ে দিলেই হয়।
 
 ## ৪.১ "উনি শুনতে পায় না" বা "উত্তর দেরিতে আসে" — কী করবে
 

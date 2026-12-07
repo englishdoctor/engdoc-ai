@@ -105,6 +105,12 @@ function makeWindow(htmlFile, hash) {
     log('state:', call().querySelector('#cState').textContent.trim().slice(0, 50));
     log('relay note shown:', call().querySelector('#cHint').textContent.slice(0, 30));
     log('hash (call opened over its parent):', A.w.location.hash);
+    // hold ("I'm still talking") toggle
+    const hb = call().querySelector('#cHold');
+    hb.click(); log('hold on:', hb.className, '| hint:', call().querySelector('#cHint').textContent.slice(0, 26));
+    hb.click(); log('hold off:', hb.className || '(off)');
+    // logo in the header and in the call orb
+    log('header logo:', !!doc.querySelector('header img.logo'), '| orb logo:', !!call().querySelector('#orb img'));
     call().querySelector('#cMute').click();
     log('mute class:', call().querySelector('#cMute').className || '(none)');
     call().querySelector('#cMute').click();

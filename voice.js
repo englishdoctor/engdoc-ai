@@ -114,6 +114,17 @@
 
     const state = s => { if (!stopped) onState(s); };
 
+    /* ---- patient turn-taking -------------------------------------------------
+       Google's VAD can decide "the learner finished" after a nano-pause. Keep the
+       mic streaming, but hold back the audioStreamEnd / low-level signal until a
+       real pause: (a) silence for PATIENCE_MS, or (b) the sentence sounds closed
+       (falling pitch at a pause) after MIN_MS. If the learner carries on, keep
+       sending and the pause never counts as the end of the turn. */
+    const PATIENCE_MS = Number(opts.patienceMs) || 1100;   // real end of turn
+    const MIN_MS = Number(opts.minPauseMs) || 450;         // earliest "sounds finished"
+    let patience = Number(opts.patienceMs) || 1100;
+    let lastSoundAt = 0, turnVoiceMs = 0;
+
     function stopOut() {
       sources.forEach(s => { try { s.stop(); } catch (e) {} });
       sources.clear(); nextStart = 0;
@@ -162,6 +173,7 @@
         if (level < (opts.gate || 0.008)) return;
         lastVoiceAt = Date.now();
         if (!heardVoice) { heardVoice = true; trace('mic: first voice detected'); }
+        lastSoundAt = Date.now(); turnVoiceMs += chunk.length / rate * 1000;
         // If the model is still talking, our audio already interrupts it. If it
         // was mid-turn and silent, an audioStreamEnd makes it answer sooner.
         if (speakingNow) { speakingNow = false; onState('listening'); }
@@ -372,12 +384,7 @@
       engine: 'live',
       setMute(m) {
         muted = !!m;
-        if (muted) {
-          stopOut();
-          if (ws && ws.readyState === 1 && ready) {
-            try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) {}
-          }
-        }
+        if (muted) stopOut();          // silence the coach, but never end the turn
         state(muted ? 'muted' : 'listening');
       },
       hint(text) {
@@ -400,6 +407,17 @@
           } catch (e) {}
         }
         return false;
+      },
+      // Is the learner still mid-sentence? (true = hold the answer back a moment)
+      get holding() { return !muted && Date.now() - lastSoundAt < patience && turnVoiceMs > 0; },
+      // Nudge: end the turn now if the learner has actually stopped.
+      setPatience(ms) { patience = Math.max(250, Number(ms) || PATIENCE_MS); },
+      get patienceMs() { return patience; },
+      release() {
+        if (!ws || ws.readyState !== 1 || !ready) return;
+        if (Date.now() - lastSoundAt < 250) return; // still talking
+        try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) {}
+        lastSoundAt = 0; turnVoiceMs = 0;
       },
       tap() {
         try { if (outCtx) outCtx.resume(); } catch (e) {}
@@ -574,6 +592,9 @@
 
       const handle = {
         setMute(m) { if (impl && impl.setMute) impl.setMute(m); },
+        get holding() { return !!(impl && impl.holding); },
+        release() { if (impl && impl.release) impl.release(); },
+        setPatience(ms) { if (impl && impl.setPatience) impl.setPatience(ms); },
         hint(t) { if (impl && impl.hint) impl.hint(t); },
         tap() { if (impl && impl.tap) impl.tap(); },
         send(text) { return impl && impl.send ? impl.send(text) : false; },

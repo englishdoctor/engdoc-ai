@@ -75,6 +75,7 @@ CORRECTION POLICY (this is why they came)
 THIS CALL
 - Topic: ${clip(b.topic, 120) || 'free conversation'}.
 - Role-play situation: ${clip(b.role, 260) || 'a friendly conversation partner'}.
+- Turn-taking (very important): the learner often pauses mid-sentence to think. Wait for a real pause. If their words sound unfinished, or they are clearly searching for a word, do not answer yet; if you must speak, say only a short encouraging "Take your time" or offer the word. Never treat a tiny pause as the end of their answer.
 - Start by greeting them warmly in English in one sentence and asking an easy first question.
 SAFETY AND CULTURE
 - Friendly, patient, family-safe, respectful of Bangladeshi culture. Never mock an accent or a mistake.
@@ -136,12 +137,16 @@ function buildSetup(b, model) {
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
       thinkingConfig: { thinkingBudget: 0 }
     },
+    // When does the coach start answering? Learners pause mid-sentence ("I went
+    // to... uh... Cox's Bazar"), so a short silence must NOT count as the end of
+    // a turn. This "patient listening" setting waits for a real pause before
+    // replying, then answers at full speed.
     realtimeInputConfig: {
       automaticActivityDetection: {
         disabled: false,
-        silenceDurationMs: 450,
-        prefixPaddingMs: 120,
-        endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+        silenceDurationMs: Number(b.silenceMs) || 1200,   // ~1.2 s of real silence = turn over
+        prefixPaddingMs: Number(b.prefixMs) || 300,        // keep the start of the sentence
+        endOfSpeechSensitivity: b.eagerEnd ? 'END_SENSITIVITY_HIGH' : 'END_SENSITIVITY_LOW',
         startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH'
       }
     },
