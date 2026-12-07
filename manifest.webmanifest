@@ -1,7 +1,7 @@
 {
   "name": "Engdoc.ai · Spoken English with AI",
   "short_name": "Engdoc.ai",
-  "description": "Free spoken English practice with AI, from Foundation to IELTS Speaking. By English Doctor.",
+  "description": "Real-time AI voice chat in English and Bangla for spoken-English practice, Foundation to IELTS Speaking. By English Doctor.",
   "start_url": "./#home",
   "scope": "./",
   "display": "standalone",
