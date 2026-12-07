@@ -39,7 +39,7 @@ function makeWindow(htmlFile, hash) {
   w.scrollTo = () => {};
   w.HTMLElement.prototype.scrollIntoView = () => {};
   if (!w.navigator.mediaDevices) Object.defineProperty(w.navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.reject(new Error('no mic in test')) } });
-  ['content.js', 'ielts.js', 'voice.js', 'app.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  for (const f of ['content.js', 'ielts-extra.js', 'ielts.js', 'voice.js', 'app.js']) w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
   return { w, dom, spoken };
 }
 
@@ -73,6 +73,8 @@ function makeWindow(htmlFile, hash) {
     await new Promise(x => setTimeout(x, 30));
     const d = A.w.document;
     const rows = A.w.eval(r === 'ielts1' ? 'IELTS.part1.length' : r === 'ielts2' ? 'IELTS.part2.length' : 'IELTS.part3.length');
+    const qs = A.w.eval(r === 'ielts1' ? 'IELTS.part1.reduce((n,t)=>n+t.q.length,0)' : r === 'ielts3' ? 'IELTS.part3.reduce((n,t)=>n+t.q.length,0)' : '0');
+    log('   questions in this part:', qs, '| per topic:', A.w.eval(r === 'ielts1' ? 'IELTS.part1[0].q.length' : r === 'ielts3' ? 'IELTS.part3[0].q.length' : '0'));
     const shown = d.querySelectorAll('#iqList .card, #cqList .unit').length;
     const count = (d.querySelector('#iqCount') || d.querySelector('#cqCount') || {}).textContent;
     log(r, '→ bank:', rows, '| rows rendered:', shown, '|', count);

@@ -31,6 +31,31 @@
   const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+  /* ---------------- token prewarm cache ----------------
+     A token costs one server round-trip + one Google round-trip (~0.4-1 s on
+     mobile). Get a plain "chat" token early and reuse it when the learner taps
+     Call for a plain chat, so the call connects the moment they tap. */
+  const warm = { at: 0, token: null, setup: null, pending: null };
+  const WARM_KEY = 'chat'; // the server always mints the plain chat persona when warming
+  function prewarm() {
+    if (warm.pending) return warm.pending;
+    warm.pending = fetch('/api/live?warm=1')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.token && j.setup) { warm.token = j.token; warm.setup = j.setup; warm.at = Date.now(); }
+        return j;
+      })
+      .catch(() => null);
+    return warm.pending;
+  }
+  function takeWarm(eligible) {
+    // Tokens are valid for 2 minutes to start a session.
+    if (!eligible || !warm.token || Date.now() - warm.at > 100000) return null;
+    const t = { token: warm.token, setup: warm.setup, model: '' };
+    warm.token = null; warm.setup = null; warm.pending = null;
+    return t;
+  }
+
   /* ---------------- audio helpers ---------------- */
   function b64(i16) {
     const u8 = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength);
@@ -85,6 +110,7 @@
     let outCtx = null, outGain = null, nextStart = 0, sources = new Set();
     let token = null, setup = null, handle = null, resumeWatch = null;
     let reconnects = 0, lastUser = '', aiText = '', startedAt = 0, lastVoiceAt = 0, heardVoice = false;
+    let tStart = 0, firstAudioMs = 0;
 
     const state = s => { if (!stopped) onState(s); };
 
@@ -167,11 +193,15 @@
     }
 
     async function getToken() {
+      // A prewarmed token for the default chat persona can be used as is.
+      const w = takeWarm(opts.mode !== 'ielts' && opts.mode !== 'say' && !opts.topic && !opts.role && !opts.level);
+      if (w) return w;
       const r = await fetch('/api/live', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: opts.mode, level: opts.level, topic: opts.topic, role: opts.role,
-          part: opts.part, name: opts.name, voice: opts.voice, native: opts.native
+          part: opts.part, name: opts.name, voice: opts.voice, native: opts.native,
+          fast: opts.fast !== false
         })
       });
       if (r.status === 429) { const e = new Error('busy'); throw e; }
@@ -228,6 +258,15 @@
                 const m = /rate=(\d+)/.exec(mt); const rate = m ? Number(m[1]) : 24000;
                 let f = toF32(unb64(p.inlineData.data));
                 if (rate !== 24000) f = resample(f, rate, 24000);
+                if (!firstAudioMs) {
+                  firstAudioMs = Date.now() - tStart;
+                  // Report honest latency: tap → first spoken word.
+                  try {
+                    fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ task: 'latency', ms: firstAudioMs, engine: 'live' }) });
+                  } catch (e) {}
+                  fire(cb, 'onLatency')(firstAudioMs);
+                }
                 if (aiText === '') { speakingNow = true; state('speaking'); }
                 playChunk(f);
               }
@@ -315,6 +354,7 @@
 
     (async () => {
       state('connecting');
+      tStart = Date.now();
       try {
         const t = await getToken();
         token = t.token; setup = t.setup;
@@ -349,8 +389,21 @@
           } catch (e) {}
         }
       },
+      // Type instead of speaking: goes through the same live conversation.
+      send(text) {
+        if (ws && ws.readyState === 1 && ready) {
+          try {
+            ws.send(JSON.stringify({
+              clientContent: { turns: [{ role: 'user', parts: [{ text: String(text).slice(0, 500) }] }], turnComplete: true }
+            }));
+            return true;
+          } catch (e) {}
+        }
+        return false;
+      },
       tap() {
         try { if (outCtx) outCtx.resume(); } catch (e) {}
+        state(muted ? 'muted' : 'listening');
         try { if (micCtx) micCtx.resume(); } catch (e) {}
       },
       stop() { finish('ended'); },
@@ -387,6 +440,12 @@
       u.rate = opts.rate || 0.95;
       const v = pickVoice(u.lang); if (v) u.voice = v;
       speaking = true; state();
+      if (!relayFirstAudio) {
+        relayFirstAudio = Date.now() - relayT0;
+        try { fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task: 'latency', ms: relayFirstAudio, engine: 'relay' }) }); } catch (e) {}
+        fire(cb, 'onLatency')(relayFirstAudio);
+      }
       u.onend = u.onerror = () => { speaking = false; if (!stopped) { state(); done && done(); } };
       try { speechSynthesis.speak(u); } catch (e) { speaking = false; done && done(); }
     }
@@ -443,7 +502,7 @@
     // Hands-free fallback for browsers whose speech recognition stops after each
     // phrase: open the mic once and keep it running; if it goes quiet for a while
     // after the learner spoke, restart it instead of staying deaf.
-    let handsFree = false, watch = null, lastHeard = 0;
+    let handsFree = false, watch = null, lastHeard = 0, relayT0 = Date.now(), relayFirstAudio = 0;
     function startWatch() {
       clearInterval(watch);
       watch = setInterval(() => {
@@ -494,6 +553,7 @@
       // A tap from the UI that (re)opens the microphone — required by Safari/Chrome.
       tap() { handsFree = true; lastHeard = Date.now(); startListen(); startWatch(); },
       hint(text) { messages.push({ role: 'user', text: '(' + String(text).slice(0, 200) + ')' }); },
+      send(text) { messages.push({ role: 'user', text: String(text).slice(0, 500) }); answer(String(text)); return true; },
       stop() { finish('ended'); },
       close() { finish('ended'); }
     };
@@ -516,6 +576,7 @@
         setMute(m) { if (impl && impl.setMute) impl.setMute(m); },
         hint(t) { if (impl && impl.hint) impl.hint(t); },
         tap() { if (impl && impl.tap) impl.tap(); },
+        send(text) { return impl && impl.send ? impl.send(text) : false; },
         stop() { disposed = true; if (impl) impl.stop(); },
         get engine() { return impl ? impl.engine : 'live'; }
       };
@@ -541,6 +602,8 @@
       return handle;
     },
 
+    // Start fetching a token now so the next Call connects instantly.
+    prewarm,
     stopAll() { if (current && current.stop) current.stop(); }
   };
 })();

@@ -164,3 +164,13 @@ part3: [
  {id:'p50', en:'The future of work', bn:'কাজের ভবিষ্যৎ', q:['Will machines take many jobs?','What skills will be needed in the future?','Should everyone learn to code or use AI?']}
 ]
 };
+
+/* ---- merge the extra questions from ielts-extra.js (loaded just before) ---- */
+(function () {
+  const X = (typeof window !== 'undefined' && window.IELTS_EXTRA) || null;
+  if (!X || !window.IELTS) return;
+  (window.IELTS.part1 || []).forEach(t => { if (X.part1[t.id]) t.q = (t.q || []).concat(X.part1[t.id]); });
+  (window.IELTS.part3 || []).forEach(t => { if (X.part3[t.id]) t.q = (t.q || []).concat(X.part3[t.id]); });
+  window.IELTS_PART1_Q = (window.IELTS.part1 || []).reduce((n, t) => n + (t.q ? t.q.length : 0), 0);
+  window.IELTS_PART3_Q = (window.IELTS.part3 || []).reduce((n, t) => n + (t.q ? t.q.length : 0), 0);
+})();

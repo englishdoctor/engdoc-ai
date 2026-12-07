@@ -13,7 +13,7 @@ const ALL_UNITS = LEVELS.flatMap(l => l.units);
 
 /* ---------- saved state ---------- */
 const KEY = 'engdoc-v1';
-const defaults = () => ({name:'', streak:0, last:'', sessions:0, done:{}, best:{}, notebook:[], ai:{day:'', n:0}, accent:'en-GB', auto:true, level:'foundation', voice:'Aoede', vmin:{day:'', min:0}});
+const defaults = () => ({name:'', streak:0, last:'', sessions:0, done:{}, best:{}, notebook:[], ai:{day:'', n:0}, accent:'en-GB', auto:true, level:'foundation', voice:'Charon', vmin:{day:'', min:0}});
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const day = (d = new Date()) => d.toLocaleDateString('en-CA');
@@ -264,7 +264,8 @@ async function report() {
    REAL-TIME VOICE CALL  ·  English + Bangla, hands-free, low latency
    UI for the EngdocVoice engine (voice.js). Live API first, relay fallback.
    ===================================================================== */
-const VOICE_NAMES = {Aoede:'Nadia · warm', Kore:'Mim · calm', Puck:'Rafiq · lively', Charon:'Imran · deep', Fenrir:'Shawon · young', Leda:'Tania · clear', Orus:'Arif · steady', Zephyr:'Rumi · bright'};
+const VOICE_NAMES = {Charon:'Imran · heavy & deep (default)', Orus:'Arif · deep, steady', Fenrir:'Shawon · low', Puck:'Rafiq · young', Aoede:'Nadia · warm', Kore:'Mim · calm', Leda:'Tania · clear', Zephyr:'Rumi · bright'};
+const VOICE_LISTEN = 'Hi, I am Imran, your English coach. How is your day going?';
 const VOICE_ROLE = {
   f1:'a friendly new classmate meeting the learner on the first day of a course',
   f2:'a friendly neighbour asking about the learner\'s family',
@@ -365,7 +366,9 @@ function voiceSetup(route) {
 
 function startCall(o) {
   if (call) endCall(false);   // a previous call closes quietly
-  if (voiceMinLeft() <= 0) { toast('আজকের ভয়েস চ্যাট শেষ (৬০ মিনিট)। কাল আবার এসো 🌙'); return; }
+  // No hard daily cap any more: the API quota is the real limit and a learner
+  // should never be told to stop practising.
+  if (false && voiceMinLeft() <= 0) { toast(''); return; }
   if (!navigator.onLine) { toast('ইন্টারনেট নেই। Voice chat needs internet.'); return; }
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
     toast('This browser cannot use the microphone. Try Chrome, Edge or Safari.'); return;
@@ -385,6 +388,7 @@ function startCall(o) {
     <button id="cMin" aria-label="Minimise call">⌄</button>
     <div class="t"><b>${esc(o.title || 'Doctor Buddy')}</b><span>${esc(o.sub || 'English + বাংলা voice practice')}</span></div>
     <span class="timer" id="cTime">0:00</span>
+    <span class="timer" id="cLat" style="min-width:0;font-size:11px;color:#F8D9A3"></span>
     <button id="cEnd" aria-label="End call">End</button>
   </div>
   <div class="orbWrap"><div class="orb" id="orb"><b>ED</b></div></div>
@@ -421,14 +425,14 @@ function startCall(o) {
   };
 
   const tmr = setInterval(() => {
-    if (ended) return;
-    const s = Math.floor((Date.now() - (started || Date.now())) / 1000);
+    if (ended || !started) return;
+    const s = Math.floor((Date.now() - started) / 1000);
     timeEl.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }, 500);
 
   call = EngdocVoice.start({
     mode: session.mode, level: session.level, topic: session.topic, role: o.role || '',
-    part: session.part, name: S.name || '', voice: S.voice || 'Aoede', lang: o.lang || 'en-GB',
+    part: session.part, name: S.name || '', voice: S.voice || 'Charon', lang: o.lang || 'en-GB',
     ask: d => ai('voice', d)
   }, {
     onState: s => {
@@ -489,7 +493,8 @@ function startCall(o) {
       armed = true;
       try { call && call.tap && call.tap(); } catch (e) {}
       muteB.classList.add('on');
-      hintEl.textContent = 'সব শোনা হচ্ছে — এখন শুধু মুখে বলো।';
+      muteB.textContent = '🔴';
+      hintEl.textContent = 'মাইক চালু হচ্ছে… সব শোনা হচ্ছে, এখন মুখে বলো।';
       return;
     }
     muted = !muted;
@@ -511,8 +516,9 @@ function startCall(o) {
     if (!v || !v.trim()) return;
     session.turns.push({role: 'user', text: v.trim()});
     addBubble('u', v.trim());
-    if (call && call.hint) call.hint('The learner typed this instead of speaking: "' + v.trim().slice(0, 300) + '". Answer it out loud naturally and keep the conversation going.');
-    else { sendVoiceTurn(session, v.trim(), el); }
+    const typed = 'The learner typed this instead of speaking: "' + v.trim().slice(0, 300) + '". Answer it out loud naturally and keep the conversation going.';
+    const sent = call && call.send ? call.send(typed) : false;
+    if (!sent) { if (call && call.hint) call.hint(typed); else sendVoiceTurn(session, v.trim(), el); }
   }
 
   // ---- diagnostics: "I can't hear you" is the #1 support complaint ----
@@ -647,15 +653,20 @@ async function showReport(session) {
 
 /* ---------- IELTS · 50 samples in every part ---------- */
 function ieltsCount() {
-  return {p1: IELTS.part1.length, p2: IELTS.part2.length, p3: IELTS.part3.length};
+  const ask = t => (t.q || []).length;
+  return {
+    p1: IELTS.part1.length, p2: IELTS.part2.length, p3: IELTS.part3.length,
+    q1: IELTS.part1.reduce((n, t) => n + ask(t), 0),
+    q3: IELTS.part3.reduce((n, t) => n + ask(t), 0)
+  };
 }
 function ielts() {
   const n = ieltsCount();
-  view(`<h1>IELTS Speaking</h1><p class="bn">আসল পরীক্ষার মতো অনুশীলন — প্রতিটি পার্টে ${n.p1}টি স্যাম্পল, তারপর AI ব্যান্ড ফিডব্যাক।</p>
+  view(`<h1>IELTS Speaking</h1><p class="bn">আসল পরীক্ষার মতো অনুশীলন — <b>${n.p1 + n.p2 + n.p3}টি স্যাম্পল</b> (Part 1: ${n.p1} টপিক / ${n.q1} প্রশ্ন · Part 2: ${n.p2} cue card · Part 3: ${n.p3} টপিক / ${n.q3} প্রশ্ন), তারপর AI ব্যান্ড ফিডব্যাক।</p>
   <div class="grid">
-    <a class="tile" style="--c:#2E9E6A" href="#ielts1"><b>Part 1 · Interview</b><span class="bn">৪–৫ মিনিট · ${n.p1}টি টপিক, প্রশ্নসহ</span></a>
+    <a class="tile" style="--c:#2E9E6A" href="#ielts1"><b>Part 1 · Interview</b><span class="bn">৪–৫ মিনিট · ${n.p1} টপিক, ${n.q1} প্রশ্ন</span></a>
     <a class="tile" style="--c:#F2A93B" href="#ielts2"><b>Part 2 · Cue card</b><span class="bn">১ মিনিট প্রস্তুতি + ২ মিনিট বলা · ${n.p2}টি কার্ড</span></a>
-    <a class="tile" style="--c:#D24B4B" href="#ielts3"><b>Part 3 · Discussion</b><span class="bn">৪–৫ মিনিট · ${n.p3}টি ডিসকাশন টপিক</span></a>
+    <a class="tile" style="--c:#D24B4B" href="#ielts3"><b>Part 3 · Discussion</b><span class="bn">৪–৫ মিনিট · ${n.p3} টপিক, ${n.q3} প্রশ্ন</span></a>
   </div>
   <div class="card" style="border-top:6px solid var(--gold)"><h3>🎧 Practice by voice</h3>
   <p class="bn">পরীক্ষকের মতো ইংরেজিতে প্রশ্ন করবে, তুমি মুখে উত্তর দেবে — আসল পরীক্ষার অনুভূতি।</p>
@@ -673,7 +684,7 @@ function ieltsPart(p) {
   const bank = Number(p) === 3 ? IELTS.part3 : IELTS.part1;
   const color = Number(p) === 3 ? '#D24B4B' : '#2E9E6A';
   view(`<a href="#ielts" class="muted">‹ IELTS</a><h1>Part ${p} · ${Number(p) === 3 ? 'Discussion' : 'Interview'}</h1>
-  <p class="bn">${bank.length}টি টপিক। প্রশ্ন দেখো, 🔊 চেপে শোনো, তারপর 🎧 ভয়েসে বা ⌨️ লিখে উত্তর দাও।</p>
+  <p class="bn">${bank.length}টি টপিক, মোট <b>${bank.reduce((n, t) => n + (t.q || []).length, 0)}টি প্রশ্ন</b>। প্রতিটি টপিকে ${(bank[0].q || []).length}টি প্রশ্ন দেখা যায় — 🔊 শোনো, তারপর 🎧 ভয়েসে বা ⌨️ লিখে উত্তর দাও।</p>
   <input type="search" id="iq" placeholder="Search topics · টপিক খুঁজো (যেমন: food, কাজ)" aria-label="Search topics">
   <p class="muted" id="iqCount"></p>
   <div id="iqList"></div>
@@ -795,6 +806,8 @@ function me() {
   <div class="card"><h2>Settings · সেটিংস</h2>
   <label class="row" style="margin:8px 0">Your name <input type="text" id="nmI" value="${esc(S.name)}" style="flex:1"></label>
   <label class="row" style="margin:8px 0">Coach voice <select id="vce">${Object.keys(VOICE_NAMES).map(v => `<option value="${v}" ${S.voice === v ? 'selected' : ''}>${VOICE_NAMES[v]}</option>`).join('')}</select></label>
+  <p class="muted">ভয়েসটা শুনতে চাও? একটা ছোট ভয়েস কলে শুনে নাও — নিচের বাটন।</p>
+  <a class="btn" href="#voice-daily" style="display:inline-grid;place-items:center;min-height:44px;padding:0 16px;border-radius:999px;text-decoration:none">🎧 Hear this voice</a>
   <label class="row" style="margin:8px 0">Voice accent <select id="acc"><option value="en-GB" ${S.accent === 'en-GB' ? 'selected' : ''}>British (IELTS)</option><option value="en-US" ${S.accent === 'en-US' ? 'selected' : ''}>American</option></select></label>
   <p class="muted">Voice minutes left today: ${voiceMinLeft()} of 60 · AI replies left: ${aiLeft()} of ${DAILY_LIMIT}. Resets at midnight.</p>
   <button id="erase">Erase my data · সব মুছে ফেলো</button></div>
@@ -860,6 +873,8 @@ function route() {
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.n === tabOf(h)));
   render(h);
 }
+// Warm a Live token in the background so the first Call connects instantly.
+if (window.EngdocVoice && EngdocVoice.prewarm) setTimeout(() => { try { EngdocVoice.prewarm(); } catch (e) {} }, 1500);
 window.addEventListener('hashchange', route);
 route();
 

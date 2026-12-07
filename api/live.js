@@ -17,17 +17,24 @@
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 // Newest first. The first one that answers for this API key is used.
+// Fastest first: the latency of a voice turn is dominated by the model's
+// time-to-first-audio, so Flash-Live variants are preferred for conversation.
+// Set GEMINI_LIVE_MODEL to force one (e.g. gemini-4-live for best quality).
 const LIVE_MODELS = [
   process.env.GEMINI_LIVE_MODEL,
-  'gemini-4-live',
-  'gemini-3.8-live',
+  process.env.GEMINI_LIVE_FAST_MODEL,
   'gemini-3.1-flash-live-preview',
   'gemini-2.5-flash-native-audio-preview-12-2025',
   'gemini-live-2.5-flash-native-audio',
+  'gemini-4-live',
+  'gemini-3.8-live',
   'gemini-2.0-flash-live-001'
 ].filter(Boolean);
 
-const VOICES = ['Aoede', 'Kore', 'Puck', 'Charon', 'Fenrir', 'Leda', 'Orus', 'Zephyr'];
+// Charon = deep, heavy male voice (the default coach). Orus/Imran is the next
+// deepest; Puck/Fenrir are lighter young male voices; the rest are female.
+const VOICES = ['Charon', 'Orus', 'Fenrir', 'Puck', 'Aoede', 'Kore', 'Leda', 'Zephyr'];
+const DEFAULT_VOICE = 'Charon';
 let cachedModel = null;
 
 const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
@@ -112,17 +119,33 @@ function buildSystem(b) {
 // The exact session configuration. It is LOCKED inside the ephemeral token, so
 // neither the browser nor anyone who steals the token can change the persona.
 function buildSetup(b, model) {
-  const voice = VOICES.includes(b.voice) ? b.voice : 'Aoede';
+  const voice = VOICES.includes(b.voice) ? b.voice : DEFAULT_VOICE;
   const setup = {
     model: 'models/' + model,
-    generationConfig: {
-      responseModalities: ['AUDIO'],
-      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
-    },
     systemInstruction: { parts: [{ text: buildSystem(b) }] },
     // Transcripts let the app show every word on screen and build the report.
     inputAudioTranscription: {},
     outputAudioTranscription: {},
+    // Latency tuning:
+    //  - no thinking budget: answer immediately instead of reasoning first
+    //  - shorter silence before the model replies (learners pause a lot, so not
+    //    too short, otherwise they get cut off mid-sentence)
+    //  - no proactive audio: it can make the model start talking without a turn
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+      thinkingConfig: { thinkingBudget: 0 }
+    },
+    realtimeInputConfig: {
+      automaticActivityDetection: {
+        disabled: false,
+        silenceDurationMs: 450,
+        prefixPaddingMs: 120,
+        endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+        startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH'
+      }
+    },
+    proactivity: { proactiveAudio: false },
     // Long conversations: keep the last part of the context instead of dying.
     contextWindowCompression: { slidingWindow: {} },
     sessionResumption: {}
@@ -161,6 +184,9 @@ async function pickModel(key) {
 // over time), so try the richest configuration first and then degrade.
 function variants(setup) {
   const full = JSON.parse(JSON.stringify(setup));
+  // Some Live API versions reject thinkingConfig. Keep a copy without it.
+  const noThink = JSON.parse(JSON.stringify(setup));
+  if (noThink.generationConfig) delete noThink.generationConfig.thinkingConfig;
   const noSession = JSON.parse(JSON.stringify(setup));
   delete noSession.sessionResumption;
   delete noSession.contextWindowCompression;
@@ -172,7 +198,7 @@ function variants(setup) {
     },
     systemInstruction: setup.systemInstruction
   };
-  return [full, noSession, minimal];
+  return [full, noThink, noSession, minimal];
 }
 
 async function mintToken(key, model, setup) {
@@ -199,18 +225,45 @@ async function mintToken(key, model, setup) {
   return { error: last };
 }
 
+// Last connection-start latency per voice mode, so the app can show honest ms
+// numbers and we can spot regressions without a dashboard.
+const latency = { samples: [], last: null };
+
 module.exports = async (req, res) => {
   const key = (process.env.GEMINI_API_KEY || '').trim();
   res.setHeader('Cache-Control', 'no-store');
 
+  // The client reports the time from "Call" tap to the first spoken word.
+  if (req.method === 'POST') {
+    let lb = req.body;
+    if (typeof lb === 'string') { try { lb = JSON.parse(lb); } catch (e) { lb = null; } }
+    if (lb && lb.task === 'latency') {
+      const b = lb;
+      latency.last = { ms: Number(b.ms) || 0, engine: clip(b.engine, 20), model: clip(b.model, 60), at: new Date().toISOString() };
+      latency.samples.push(latency.last.ms); if (latency.samples.length > 50) latency.samples.shift();
+      res.status(200).json({ ok: true, avg_ms: Math.round(latency.samples.reduce((a, b) => a + b, 0) / latency.samples.length) });
+      return;
+    }
+  }
+
   // Diagnostics: open https://YOUR-APP/api/live in a browser.
   if (req.method === 'GET') {
-    const out = { app: 'Engdoc.ai', feature: 'live-voice', key_set: !!key };
+    const out = { app: 'Engdoc.ai', feature: 'live-voice', key_set: !!key, last_latency: latency.last };
     if (!key) { out.problem = 'GEMINI_API_KEY is missing. Add it in Vercel → Settings → Environment Variables, then Redeploy.'; res.status(200).json(out); return; }
     try {
       const m = await pickModel(key);
       if (m.error) { out.problem = m.error; res.status(200).json(out); return; }
       out.model = m.model;
+      if (req.query && req.query.warm) {
+        // Prewarm: a normal chat token is minted now so the Call button does not
+        // wait for a token round-trip the moment it is tapped.
+        const w = await mintToken(key, m.model, buildSetup({ mode: 'chat', level: 'elementary', topic: 'free conversation', voice: DEFAULT_VOICE }, m.model));
+        out.warm = w.error ? w.error : 'ready';
+        if (w.token) out.token = w.token;
+        out.setup = w.setup;
+        res.status(200).json(out);
+        return;
+      }
       const t = await mintToken(key, m.model, buildSetup({ mode: 'chat', level: 'elementary', topic: 'your hometown' }, m.model));
       out.ephemeral_token = t.error ? t.error : 'OK, voice chat can start';
     } catch (e) {
@@ -251,3 +304,6 @@ module.exports = async (req, res) => {
     res.status(502).json({ error: 'network' });
   }
 };
+
+// Used by dev/latency_check.js so the session config can be inspected offline.
+module.exports.buildSetup = buildSetup;
