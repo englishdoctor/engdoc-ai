@@ -207,32 +207,36 @@ function variants(setup) {
 }
 
 async function mintToken(key, model, setup) {
+  // AuthToken.create takes a BidiGenerateContentSetup at the TOP level of the
+  // body as "bidiGenerateContentSetup" (older docs/SDKs called it
+  // liveConnectConstraints — the REST API rejects that name). With no
+  // fieldMask, the whole setup is locked into the token, so the browser must
+  // send exactly the same frame (we hand it back in the response).
   let last = 'token_mint_failed';
   for (const cfg of variants(setup)) {
+    const body = {
+      uses: 1,
+      expireTime: iso(30 * 60 * 1000),
+      newSessionExpireTime: iso(2 * 60 * 1000),
+      bidiGenerateContentSetup: Object.assign({ model: 'models/' + model }, cfg)
+    };
     const r = await fetch(BASE + '/auth_tokens', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        uses: 1,
-        expireTime: iso(30 * 60 * 1000),
-        newSessionExpireTime: iso(2 * 60 * 1000),
-        liveConnectConstraints: { model: 'models/' + model, config: cfg }
-      })
+      body: JSON.stringify(body)
     });
     if (r.ok) {
       const j = await r.json();
-      return { token: j.name, expire: j.expireTime, setup: cfg };
+      return { token: j.name, expire: j.expireTime, setup: body.bidiGenerateContentSetup };
     }
     last = await googleError(r);
     // Invalid key / API not enabled: retrying other shapes cannot help.
     if (r.status === 401 || r.status === 403) break;
+    // 400 with a field-name complaint means this shape is wrong, not the key:
+    // keep trying the simpler shapes.
   }
   return { error: last };
 }
-
-// Last connection-start latency per voice mode, so the app can show honest ms
-// numbers and we can spot regressions without a dashboard.
-const latency = { samples: [], last: null };
 
 module.exports = async (req, res) => {
   const key = (process.env.GEMINI_API_KEY || '').trim();
