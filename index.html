@@ -129,6 +129,8 @@ input[type=text],input[type=search]{width:100%;min-height:44px;border:1.5px soli
 .callCtl button.on{background:var(--gold);color:#0B2447;border-color:var(--gold)}
 .callCtl button:disabled{opacity:.45}
 .callHint{text-align:center;font-size:12px;color:#A9B6CE;margin-top:8px;line-height:1.4}
+.callDiag{position:absolute;left:12px;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));background:#0b1d38;border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.5;color:#D8E1F0;box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:3}
+.callDiag button{min-height:36px;font-size:13px;margin-right:6px}
 .callReport{position:absolute;inset:0;background:rgba(6,21,43,.94);overflow-y:auto;padding:calc(14px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
 .callReport .card{background:#0F2A52;border-color:#1E3A66;color:#EEF2FA}
 .callReport .fix{border-color:var(--gold);color:#EEF2FA}
@@ -157,6 +159,7 @@ input[type=text],input[type=search]{width:100%;min-height:44px;border:1.5px soli
   <a href="#me" data-n="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Me</a>
 </nav>
 <script src="content.js"></script>
+<script src="ielts.js"></script>
 <script src="voice.js"></script>
 <script src="app.js"></script>
 </body>

@@ -1,6 +1,6 @@
 // Engdoc.ai service worker: makes the app installable and lets lessons open offline. © English Doctor
-const CACHE = 'engdoc-v2';
-const SHELL = ['./', 'index.html', 'app.js', 'voice.js', 'content.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'engdoc-v3';
+const SHELL = ['./', 'index.html', 'app.js', 'voice.js', 'content.js', 'ielts.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

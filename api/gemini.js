@@ -63,7 +63,7 @@ function build(b) {
   }
   if (t === 'examiner') {
     return {
-      system: `${EXAMINER}\nThis is IELTS Speaking Part ${b.part === 3 ? 3 : 1}. Topic: ${clip(b.topic, 120)}.`,
+      system: `${EXAMINER}\nThis is IELTS Speaking Part ${b.part === 3 ? 3 : 2}. Follow these instructions:\n${clip(b.topic, 700)}`,
       contents: hist(b.history),
       schema: { type: 'OBJECT', properties: { reply: S }, required: ['reply'] }
     };
@@ -97,7 +97,7 @@ Write each comment in simple Bangla (2 sentences). List up to 5 real mistakes fr
         ? 'You are a bilingual English speaking coach for Bangladeshi learners on a voice call. The learner says something in Bangla or Banglish. Reply with: one natural English sentence they can copy, then one very short Bangla tip. Keep it under 35 words total and end by inviting them to repeat it.'
         : `You are Doctor Buddy, a warm spoken-English partner for Bangladeshi learners, on a LIVE VOICE call, so keep every reply short and easy to say aloud.
 - ${LEVEL_STYLE[b.level] || LEVEL_STYLE.intermediate}
-- Reply in 1-2 spoken sentences, then ask ONE easy follow-up question.
+- Reply in ONE short spoken sentence, then ask ONE easy follow-up question (12-18 words total). Be quick; never lecture.
 - Understand English and Bangla. If the learner speaks Bangla, give the natural English version of what they meant in one short sentence and invite them to repeat it, then continue in simple English.
 - Correct at most one real mistake per turn by naturally recasting the correct sentence; never lecture.
 - Topic: ${clip(b.topic, 120)}. Situation: ${clip(b.role, 260)}.

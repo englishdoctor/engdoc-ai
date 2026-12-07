@@ -173,12 +173,11 @@ function talk(key) {
   if (S.auto) speak(cfg.open);
 }
 function examiner(part, topic) {
-  const open = part === 1 ? `Good afternoon. Now, in this first part, I'd like to ask you some questions about yourself. Let's talk about ${topic.toLowerCase()}. ` + ({hometown: 'Where is your hometown?', 'work-study': 'Do you work or are you a student?', home: 'Do you live in a house or an apartment?', food: 'What kind of food do you like?', weather: 'What is the weather usually like where you live?', 'free-time': 'What do you like to do in your free time?', friends: 'Do you prefer to have a few close friends or many friends?', phones: 'How often do you use your mobile phone?', shopping: 'Do you enjoy shopping?', travel: 'Do you like travelling?'}[chat && chat.topicId] || 'Can you tell me something about it?')
-    : `We've been talking about a topic, and now I'd like to discuss with you some more general questions related to ${topic.toLowerCase()}. Let's begin.`;
-  return open;
+  if (part === 1) return `Good afternoon. Now, in this first part, I'd like to ask you some questions about yourself. Let's talk about ${topic.toLowerCase()}. ${chat && chat.seed || 'Can you tell me something about it?'}`;
+  return `We've been talking about a topic, and now I'd like to discuss with you some more general questions related to ${topic.toLowerCase()}. Let's begin. ${chat && chat.seed || ''}`;
 }
-function startExam(part, id, topic) {
-  chat = {mode: 'exam', part, topicId: id, cfg: {title: `IELTS Part ${part}`, sub: topic, topic, back: '#ielts' + part}, msgs: [], busy: false, bn: false};
+function startExam(part, id, topic, seed) {
+  chat = {mode: 'exam', part, topicId: id, seed: seed || '', cfg: {title: `IELTS Part ${part}`, sub: topic, topic, back: '#ielts' + part}, msgs: [], busy: false, bn: false};
   const first = part === 1 ? examiner(1, topic) : examiner(3, topic);
   chat.msgs.push({role: 'model', text: first});
   chatScreen();
@@ -299,7 +298,8 @@ const CALL_LABEL = {
   thinking: ['Thinking…', 'একটু ভাবছি…'],
   muted: ['Microphone off', '🔇 মাইক বন্ধ (tap 🎙)'],
   reconnecting: ['Reconnecting…', 'সংযোগ আবার জোড়া লাগছে…'],
-  idle: ['Ready', 'প্রস্তুত']
+  idle: ['Ready', 'প্রস্তুত'],
+  tap: ['Tap the mic to start', '🎙 একবার চাপো, তারপর শুধু মুখে বলো']
 };
 
 let call = null;        // live EngdocVoice handle
@@ -309,6 +309,16 @@ function voiceMinLeft() { return S.vmin && S.vmin.day === day() ? Math.max(0, 60
 function voiceAdd(min) {
   if (!S.vmin || S.vmin.day !== day()) S.vmin = {day: day(), min: 0};
   S.vmin.min += min; save();
+}
+
+/* Question text handed to the examiner: the cue card + its Part 3 theme, or a
+   topic with its seed questions and a couple of follow-up prompts. */
+function topicWithSeeds(t) {
+  const qs = (t.q || []).join(' / ');
+  return `Topic: ${t.en}. Ask these first: ${qs}. Then ask 2-3 natural follow-up questions of your own on the same topic.`;
+}
+function cueTopic(c) {
+  return `Cue card: ${c.title} You should say: ${c.points.join('; ')}. After the long turn, ask one short rounding-off question and then move to Part 3-level questions about: ${c.p3}.`;
 }
 
 /* Voice-mode routes look like: #voice-f1, #voice-ielts-1-hometown, #voice-card-c3, #voice-say, #voice-daily */
@@ -323,25 +333,27 @@ function voiceSetup(route) {
     return {mode: 'say', title: 'Say it in English', sub: 'বাংলায় বলো, ইংরেজিতে শোনো', topic: 'small talk',
       role: 'a bilingual speaking coach', lang: 'en-US', back: '#say'};
   }
-  if (r === 'voice-ielts1' || r === 'voice-ielts3') {
-    const part = r.endsWith('3') ? 3 : 1;
-    const t = (IELTS.part1[Math.floor(Math.random() * IELTS.part1.length)])[0];
-    return {mode: 'ielts', part, title: 'IELTS Part ' + part, sub: 'Mock test · examiner speaks first', topic: t, role: '', back: '#ielts'};
+  if (r === 'voice-ielts1' || r === 'voice-ielts2' || r === 'voice-ielts3') {
+    if (r === 'voice-ielts2') {
+      const c = IELTS.part2[Math.floor(Math.random() * IELTS.part2.length)];
+      return {mode: 'ielts', part: 2, title: 'IELTS Part 2', sub: c.title, topic: cueTopic(c), role: '', back: '#ielts2'};
+    }
+    const part = r === 'voice-ielts3' ? 3 : 1;
+    const bank = part === 3 ? IELTS.part3 : IELTS.part1;
+    const t = bank[Math.floor(Math.random() * bank.length)];
+    return {mode: 'ielts', part, title: 'IELTS Part ' + part, sub: t.en, topic: topicWithSeeds(t), role: '', back: part === 3 ? '#ielts3' : '#ielts1'};
   }
   if (r.indexOf('voice-ielts1-') === 0) {
-    const id = r.slice('voice-ielts1-'.length);
-    const t = IELTS.part1.find(x => x.id === id) || IELTS.part1[0];
-    return {mode: 'ielts', part: 1, title: 'IELTS Part 1', sub: t.en, topic: t.en, role: '', back: '#ielts1'};
+    const t = IELTS.part1.find(x => x.id === r.slice('voice-ielts1-'.length));
+    if (t) return {mode: 'ielts', part: 1, title: 'IELTS Part 1', sub: t.en, topic: topicWithSeeds(t), role: '', back: '#ielts1'};
   }
   if (r.indexOf('voice-ielts3-') === 0) {
-    const id = r.slice('voice-ielts3-'.length);
-    const c = IELTS.part2.find(x => x.id === id) || IELTS.part2[0];
-    return {mode: 'ielts', part: 3, title: 'IELTS Part 3', sub: c.p3, topic: c.p3, role: '', back: '#ielts3'};
+    const t = IELTS.part3.find(x => x.id === r.slice('voice-ielts3-'.length));
+    if (t) return {mode: 'ielts', part: 3, title: 'IELTS Part 3', sub: t.en, topic: topicWithSeeds(t), role: '', back: '#ielts3'};
   }
   if (r.indexOf('voice-card-') === 0) {
     const c = IELTS.part2.find(x => x.id === r.slice('voice-card-'.length)) || IELTS.part2[0];
-    return {mode: 'ielts', part: 2, title: 'IELTS Part 2', sub: c.title,
-      topic: c.title + ' You should say: ' + c.points.join('; ') + '.', role: '', back: '#card-' + c.id};
+    return {mode: 'ielts', part: 2, title: 'IELTS Part 2', sub: c.title, topic: cueTopic(c), role: '', back: '#card-' + c.id};
   }
   if (r.indexOf('voice-') === 0) {
     const u = UNIT[r.slice(6)];
@@ -382,6 +394,7 @@ function startCall(o) {
     <button id="cMute" class="big" aria-label="Mute microphone" title="Mute">🎙</button>
     <button id="cHelp" aria-label="Help me say it in English" title="Help · বাংলায় সাহায্য">🇧🇩</button>
     <button id="cText" aria-label="Type instead" title="Type instead">⌨️</button>
+    <button id="cTune" aria-label="Voice settings" title="Voice settings">⚙️</button>
   </div>
   <p class="callHint" id="cHint">সরাসরি বলো — English বা বাংলা। থামলে উনি নিজেই উত্তর দেবেন।</p>`;
   document.body.append(el);
@@ -431,6 +444,7 @@ function startCall(o) {
       if (phase === 'listening' || phase === 'muted') orb.style.transform = 'scale(' + (1 + Math.min(v, .45) * .14) + ')';
     },
     onUserText: (t, fin) => {
+      heardUser = true;
       if (!userBubble) userBubble = addBubble('u', t); else userBubble.textContent = t;
       if (fin) {
         session.turns.push({role: 'user', text: t});
@@ -452,6 +466,7 @@ function startCall(o) {
       session.engine = 'relay';
       hintEl.textContent = 'Relay mode: একটু দেরিতে উত্তর আসবে, কিন্তু কথা বলেই শিখবে।';
     },
+
     onError: e => {
       const m = e && e.message;
       if (m === 'busy') toast('অনেকেই এখন অনুশীলন করছে। Too many calls — try again shortly.');
@@ -466,7 +481,17 @@ function startCall(o) {
     onEnd: () => { if (!ended) stop(session.turns.length > 1); }
   });
 
+  let armed = false;
   function toggleMute() {
+    // First tap starts the microphone (required by Chrome/Safari), after that
+    // the same button mutes or unmutes.
+    if (!armed) {
+      armed = true;
+      try { call && call.tap && call.tap(); } catch (e) {}
+      muteB.classList.add('on');
+      hintEl.textContent = 'সব শোনা হচ্ছে — এখন শুধু মুখে বলো।';
+      return;
+    }
     muted = !muted;
     muteB.classList.toggle('on', muted);
     muteB.textContent = muted ? '🔇' : '🎙';
@@ -490,9 +515,44 @@ function startCall(o) {
     else { sendVoiceTurn(session, v.trim(), el); }
   }
 
+  // ---- diagnostics: "I can't hear you" is the #1 support complaint ----
+  let heardUser = false, debugLine = '';
+  function diag() {
+    const mic = navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? 'mic API ✓' : 'mic API ✗';
+    const sec = window.isSecureContext ? 'https ✓' : 'https ✗ (মাইক শুধু https-এ চলে)';
+    const eng = session.engine === 'relay' ? 'relay' : 'live';
+    const lines = [
+      'Engine: ' + eng,
+      'Mic heard: ' + (heardUser ? '✓ yes' : '✗ nothing yet'),
+      mic + ' · ' + sec,
+      debugLine || 'voice.js: no mic trace yet'
+    ];
+    overlayDiag(lines);
+  }
+  function overlayDiag(lines) {
+    const old = document.querySelector('.callDiag'); if (old) old.remove();
+    const box = document.createElement('div');
+    box.className = 'callDiag';
+    box.innerHTML = '<b>Microphone check · মাইক পরীক্ষা</b><br>' + lines.map(esc).join('<br>') +
+      '<div class="row" style="margin-top:8px"><button class="silver" id="dMic">🎙 Test my mic</button><button class="silver" id="dOk">Close</button></div>';
+    el.append(box);
+    box.querySelector('#dOk').onclick = () => box.remove();
+    box.querySelector('#dMic').onclick = async () => {
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+        st.getTracks().forEach(t => t.stop());
+        box.querySelector('#dMic').textContent = '✓ Mic works — now say a sentence';
+      } catch (e) {
+        box.querySelector('#dMic').textContent = '✗ Mic blocked: tap the 🔒 in the address bar and allow Microphone';
+      }
+    };
+  }
+
   muteB.onclick = toggleMute;
   el.querySelector('#cHelp').onclick = helpMe;
   el.querySelector('#cText').onclick = typeInstead;
+  el.querySelector('#cTune').onclick = diag;
+  stateEl.onclick = diag;
   el.querySelector('#cEnd').onclick = () => stop(true);
   el.querySelector('#cMin').onclick = () => stop(false);
 
@@ -508,6 +568,15 @@ function startCall(o) {
     if (buildReport) showReport(session);
     else if (session.turns.length > 1) showReport(session);
   }
+  setTimeout(() => {
+    if (ended || heardUser) return;
+    const b = document.createElement('button');
+    b.className = 'silver';
+    b.style.cssText = 'margin-top:6px;font-size:13px';
+    b.textContent = '🔧 Can\'t hear me? মাইক চেক করো';
+    b.onclick = diag;
+    el.append(b);
+  }, 25000);
   callUI = r => stop(!!r);
 }
 
@@ -576,66 +645,96 @@ async function showReport(session) {
   }
 }
 
-/* ---------- IELTS ---------- */
+/* ---------- IELTS · 50 samples in every part ---------- */
+function ieltsCount() {
+  return {p1: IELTS.part1.length, p2: IELTS.part2.length, p3: IELTS.part3.length};
+}
 function ielts() {
-  view(`<h1>IELTS Speaking</h1><p class="bn">আসল পরীক্ষার মতো অনুশীলন, তারপর AI ব্যান্ড ফিডব্যাক।</p>
+  const n = ieltsCount();
+  view(`<h1>IELTS Speaking</h1><p class="bn">আসল পরীক্ষার মতো অনুশীলন — প্রতিটি পার্টে ${n.p1}টি স্যাম্পল, তারপর AI ব্যান্ড ফিডব্যাক।</p>
   <div class="grid">
-    <a class="tile" style="--c:#2E9E6A" href="#ielts1"><b>Part 1 · Interview</b><span class="bn">৪–৫ মিনিট · familiar topics, short answers</span></a>
-    <a class="tile" style="--c:#F2A93B" href="#ielts2"><b>Part 2 · Cue card</b><span class="bn">১ মিনিট প্রস্তুতি + ২ মিনিট বলা</span></a>
-    <a class="tile" style="--c:#D24B4B" href="#ielts3"><b>Part 3 · Discussion</b><span class="bn">৪–৫ মিনিট · deeper questions, give reasons</span></a>
+    <a class="tile" style="--c:#2E9E6A" href="#ielts1"><b>Part 1 · Interview</b><span class="bn">৪–৫ মিনিট · ${n.p1}টি টপিক, প্রশ্নসহ</span></a>
+    <a class="tile" style="--c:#F2A93B" href="#ielts2"><b>Part 2 · Cue card</b><span class="bn">১ মিনিট প্রস্তুতি + ২ মিনিট বলা · ${n.p2}টি কার্ড</span></a>
+    <a class="tile" style="--c:#D24B4B" href="#ielts3"><b>Part 3 · Discussion</b><span class="bn">৪–৫ মিনিট · ${n.p3}টি ডিসকাশন টপিক</span></a>
   </div>
-  <div class="card" style="border-top:6px solid var(--gold)"><h3>🎧 Full mock test by voice</h3>
+  <div class="card" style="border-top:6px solid var(--gold)"><h3>🎧 Practice by voice</h3>
   <p class="bn">পরীক্ষকের মতো ইংরেজিতে প্রশ্ন করবে, তুমি মুখে উত্তর দেবে — আসল পরীক্ষার অনুভূতি।</p>
-  <div class="row"><a class="btn" href="#voice-ielts1">Part 1 call</a><a class="btn" href="#voice-ielts3">Part 3 call</a></div>
-  <p class="muted">Part 2 cue cards below also have a "Call" button.</p></div>
+  <div class="row"><a class="btn" href="#voice-ielts1">🎧 Random Part 1</a><a class="btn" href="#voice-ielts2">🎧 Random cue card</a><a class="btn" href="#voice-ielts3">🎧 Random Part 3</a></div>
+  <p class="muted">Every topic and cue card below also has a 🎧 button.</p></div>
   <div class="card"><h3>How the feedback works · ফিডব্যাক কীভাবে</h3>
   <p>The AI reads the transcript of what you said and estimates bands for <b>Fluency and Coherence</b>, <b>Lexical Resource</b> and <b>Grammatical Range and Accuracy</b>.</p>
   <p class="bn">উচ্চারণ (Pronunciation) লেখা থেকে মাপা যায় না, তাই এটা স্কোর করা হয় না। এটা আনুমানিক ব্যান্ড, অফিসিয়াল স্কোর নয়।</p></div>`);
 }
+
+/* Part 1 and Part 3: searchable list of 50 topics. Each row: read the seed
+   questions (listen or read), practise in text, or start a voice call. */
 function ieltsPart(p) {
-  if (p === 2) return part2List();
-  const list = p === 1 ? IELTS.part1.map(t => [t.id, t.en, t.bn]) : IELTS.part2.map(c => [c.id, c.p3, '']);
-  view(`<a href="#ielts" class="muted">‹ IELTS</a><h1>Part ${p} · ${p === 1 ? 'Interview' : 'Discussion'}</h1>
-  <p class="bn">টপিক বেছে নাও, তারপর 🎧 চেপে মুখে উত্তর দাও — অথবা লিখে অনুশীলন করো।</p>
-  <div class="grid">${list.map(t => `<button class="tile" style="--c:${p === 1 ? '#2E9E6A' : '#D24B4B'};text-align:left" data-c="${p === 1 ? 'voice-ielts1-' : 'voice-ielts3-'}${t[0]}"><b>${esc(t[1])}</b>${t[2] ? `<span class="bn">${esc(t[2])}</span>` : ''}<span class="muted">🎧 Call examiner</span></button>`).join('')}</div>
-  <p class="row"><a href="#ielts" class="muted">‹ back</a></p>`);
-  app.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; location.hash = b.dataset.c; };
+  if (Number(p) === 2) return part2List();
+  const bank = Number(p) === 3 ? IELTS.part3 : IELTS.part1;
+  const color = Number(p) === 3 ? '#D24B4B' : '#2E9E6A';
+  view(`<a href="#ielts" class="muted">‹ IELTS</a><h1>Part ${p} · ${Number(p) === 3 ? 'Discussion' : 'Interview'}</h1>
+  <p class="bn">${bank.length}টি টপিক। প্রশ্ন দেখো, 🔊 চেপে শোনো, তারপর 🎧 ভয়েসে বা ⌨️ লিখে উত্তর দাও।</p>
+  <input type="search" id="iq" placeholder="Search topics · টপিক খুঁজো (যেমন: food, কাজ)" aria-label="Search topics">
+  <p class="muted" id="iqCount"></p>
+  <div id="iqList"></div>
+  <p class="row" style="margin-top:12px"><button class="btn-navy" id="iqRand">🎲 Random topic · যেকোনো একটা</button><a class="btn" href="#voice-ielts${p}">🎧 Random call</a></p>`);
+
+  const list = $('#iqList');
+  const draw = q => {
+    const k = (q || '').trim().toLowerCase();
+    const rows = bank.filter(t => !k || (t.en + ' ' + t.bn + ' ' + (t.q || []).join(' ')).toLowerCase().includes(k));
+    $('#iqCount').textContent = rows.length + ' of ' + bank.length + ' topics';
+    list.innerHTML = rows.map(t => `<div class="card" style="padding:12px 14px">
+      <div class="row" style="justify-content:space-between"><b>${esc(t.en)}</b><span class="muted">${esc(t.bn)}</span></div>
+      ${(t.q || []).length ? `<ul class="muted" style="margin:6px 0 8px 18px;padding:0">${t.q.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="row">
+        <button class="silver" style="border-color:var(--line);color:var(--ink);background:var(--card)" data-listen="${esc(t.id)}">🔊 Hear questions</button>
+        <a class="btn" style="display:inline-grid;place-items:center;min-height:40px;border-radius:999px;text-decoration:none;padding:0 14px" href="#voice-ielts${p}-${esc(t.id)}">🎧 Call</a>
+        <a style="display:inline-grid;place-items:center;min-height:40px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);text-decoration:none" href="#ielts${p}-chat-${esc(t.id)}">⌨️ Type</a>
+      </div></div>`).join('') || '<p class="muted">কিছু পাওয়া যায়নি। Try another word.</p>';
+    list.querySelectorAll('[data-listen]').forEach(b => b.onclick = () => {
+      const t = bank.find(x => x.id === b.dataset.listen);
+      speak(((t && t.q) || []).join(' '));
+    });
+  };
+  draw('');
+  $('#iq').oninput = e => draw(e.target.value);
+  $('#iqRand').onclick = () => {
+    const t = bank[Math.floor(Math.random() * bank.length)];
+    location.hash = 'voice-ielts' + p + '-' + t.id;
+  };
+  app.onclick = null;
 }
-async function examFeedback() {
-  const ans = chat.msgs.filter(m => m.role === 'user');
-  if (ans.length < 2) { toast('আরও কিছু প্রশ্নের উত্তর দাও। Answer at least 2 questions first.'); return; }
-  const qa = chat.msgs.map(m => (m.role === 'model' ? 'Examiner: ' : 'Candidate: ') + m.text).join('\n');
-  await feedback($('#rep'), chat.part, `IELTS Speaking Part ${chat.part}: ${chat.cfg.topic}`, qa);
-}
-async function feedback(box, part, question, answer) {
-  box.innerHTML = `<div class="card">${spinner} Checking your answer like an examiner… পরীক্ষকের মতো দেখছি…</div>`;
-  box.scrollIntoView({block: 'start'});
-  try {
-    const r = await ai('ielts_feedback', {part, question, answer});
-    const crit = [['Fluency and Coherence', r.fluency], ['Lexical Resource', r.lexical], ['Grammatical Range and Accuracy', r.grammar]];
-    const nums = crit.map(c => Number(c[1] && c[1].band) || 0);
-    const avg = Math.round(nums.reduce((a, b) => a + b, 0) / 3 * 2) / 2;
-    S.sessions++; save(); (r.mistakes || []).forEach(f => addNote(f, 'IELTS Part ' + part));
-    box.innerHTML = `<div class="card"><h2>Estimated band · আনুমানিক ব্যান্ড: ${avg.toFixed(1)}</h2>
-    <p class="muted">From your transcript only. Pronunciation is not scored. · শুধু লেখা থেকে, উচ্চারণ বাদে।</p>
-    <div class="bands">${crit.map(c => `<div class="band"><b>${esc(Number(c[1] && c[1].band || 0).toFixed(1))}</b><span>${esc(c[0])}</span><p class="bn">${esc(c[1] && c[1].comment_bn)}</p></div>`).join('')}</div>
-    <h3 style="margin-top:14px">Mistakes to fix · ভুল সংশোধন</h3>${(r.mistakes || []).map(f => `<div class="fix" style="max-width:100%;margin:8px 0">✏️ <s>${esc(f.said)}</s><br><span class="good">✓ ${esc(f.better)}</span><br><span class="bn">${esc(f.why_bn)}</span></div>`).join('') || '<p>No major mistakes found. 🌟</p>'}
-    <h3>Better answer · উন্নত উত্তর</h3><p style="white-space:pre-wrap">${esc(r.better_answer)}</p><button id="playBetter">🔊 Listen</button>
-    <h3 style="margin-top:14px">Tips · পরামর্শ</h3><ul>${(r.tips_bn || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
-    $('#playBetter').onclick = () => speak(r.better_answer);
-  } catch (e) { box.innerHTML = ''; toast(aiError(e)); }
-}
+
+/* Part 2: 50 cue cards, searchable */
 function part2List() {
   view(`<a href="#ielts" class="muted">‹ IELTS</a><h1>Part 2 · Cue card</h1>
-  <p class="bn">একটা কার্ড বেছে নাও। ১ মিনিট নোট নাও, তারপর ২ মিনিট বলো।</p>
-  <button class="btn" id="rnd" style="width:100%;margin-bottom:12px">🎲 Random card · যেকোনো একটা</button>
-  ${IELTS.part2.map(c => `<div class="unit"><a class="n" style="background:#F2A93B;text-decoration:none" href="#card-${c.id}">2</a><a class="t" style="text-decoration:none" href="#card-${c.id}"><b>${esc(c.title)}</b></a><a class="ic" style="display:grid;place-items:center;text-decoration:none;min-width:44px" href="#voice-card-${c.id}" aria-label="Practise by voice">🎧</a></div>`).join('')}`);
+  <p class="bn">${IELTS.part2.length}টি কার্ড। ১ মিনিট নোট নাও, তারপর ২ মিনিট বলো।</p>
+  <button class="btn" id="rnd" style="width:100%;margin-bottom:10px">🎲 Random card · যেকোনো একটা</button>
+  <input type="search" id="cq" placeholder="Search cue cards · কার্ড খুঁজো (যেমন: journey, বন্ধু)" aria-label="Search cue cards">
+  <p class="muted" id="cqCount"></p>
+  <div id="cqList"></div>`);
+  const list = $('#cqList');
+  const draw = q => {
+    const k = (q || '').trim().toLowerCase();
+    const rows = IELTS.part2.filter(c => !k || (c.title + ' ' + c.points.join(' ') + ' ' + c.p3).toLowerCase().includes(k));
+    $('#cqCount').textContent = rows.length + ' of ' + IELTS.part2.length + ' cards';
+    list.innerHTML = rows.map(c => `<div class="unit">
+      <a class="n" style="background:#F2A93B;text-decoration:none" href="#card-${c.id}">${c.id.replace('c', '')}</a>
+      <a class="t" style="text-decoration:none" href="#card-${c.id}"><b>${esc(c.title)}</b><small>${esc(c.p3)}</small></a>
+      <a class="ic" style="display:grid;place-items:center;text-decoration:none;min-width:44px" href="#voice-card-${c.id}" aria-label="Practise by voice">🎧</a></div>`).join('')
+      || '<p class="muted">কিছু পাওয়া যায়নি।</p>';
+  };
+  draw('');
+  $('#cq').oninput = e => draw(e.target.value);
   $('#rnd').onclick = () => { location.hash = 'card-' + IELTS.part2[Math.floor(Math.random() * IELTS.part2.length)].id; };
 }
+
 let tick = null;
 function card(id) {
   const c = IELTS.part2.find(x => x.id === id); if (!c) return part2List();
   clearInterval(tick);
+  const nextCard = IELTS.part2[IELTS.part2.indexOf(c) + 1];
   view(`<a href="#ielts2" class="muted">‹ Cue cards</a>
   <div class="cue"><b style="font-size:19px">${esc(c.title)}</b><p>You should say:</p><ul>${c.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>
   <div class="card"><div class="timer" id="tm">1:00</div><p class="muted" style="text-align:center" id="phase">Preparation: 1 minute · প্রস্তুতি ১ মিনিট</p>
@@ -644,7 +743,7 @@ function card(id) {
   <p style="margin:10px 0 0"><a class="btn btn-navy" href="#voice-card-${c.id}" style="display:inline-grid;place-items:center;min-height:44px;padding:0 18px;border-radius:999px;text-decoration:none">🎧 Do it as a voice call — examiner listens &amp; times you</a></p></div>
   <div class="card"><h3>Your answer · তোমার উত্তর</h3><p class="muted">${SR ? 'Speaking starts automatically after preparation. Your words appear here. You can also type or edit.' : 'Speech typing is not supported in this browser. Type your answer here.'}</p>
   <textarea id="ans" rows="7" placeholder="Your answer…"></textarea>
-  <div class="row" style="margin-top:10px"><button class="btn-navy" id="fb">Get band feedback</button><a class="muted" href="#ielts3">Then try Part 3 →</a></div></div>
+  <div class="row" style="margin-top:10px"><button class="btn-navy" id="fb">Get band feedback</button>${nextCard ? `<a class="muted" href="#card-${nextCard.id}">Next card →</a>` : ''}</div></div>
   <div id="rep"></div>`);
   let rec = null;
   const tm = $('#tm'), ph = $('#phase');
@@ -733,6 +832,14 @@ function render(h) {
   else if (h === 'ielts1') ieltsPart(1);
   else if (h === 'ielts2') ieltsPart(2);
   else if (h === 'ielts3') ieltsPart(3);
+  else if (h.indexOf('ielts1-chat-') === 0 || h.indexOf('ielts3-chat-') === 0) {
+    const p = h.indexOf('ielts1-chat-') === 0 ? 1 : 3;
+    const id = h.slice(('ielts' + p + '-chat-').length);
+    const bank = p === 1 ? IELTS.part1 : IELTS.part3;
+    const t = bank.find(x => x.id === id) || bank[0];
+    startExam(p, t.id, t.en, ((t.q || []).slice(0, 2)).join(' '));
+  }
+  else if (h === 'ielts1' || h === 'ielts3') ieltsPart(h === 'ielts1' ? 1 : 3);
   else if (h.startsWith('card-')) card(h.slice(5));
   else if (h === 'say') say();
   else if (h === 'me') me();

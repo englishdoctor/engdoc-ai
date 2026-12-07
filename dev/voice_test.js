@@ -68,7 +68,7 @@ const cb = (tag, events) => ({
   {
     const { g, events } = harness({ wsWorks: false, sr: true });
     const call = g.window.EngdocVoice.start(Object.assign({ mode: 'chat' }, cb('A', events)));
-    await new Promise(r => setTimeout(r, 120));
+    await new Promise(r => setTimeout(r, 700));   // mic retry + fallback takes a moment
     call.setMute(true); await new Promise(r => setTimeout(r, 20)); call.setMute(false);
     await new Promise(r => setTimeout(r, 120));
     call.stop(); await new Promise(r => setTimeout(r, 20));
@@ -80,7 +80,7 @@ const cb = (tag, events) => ({
   {
     const { g, events } = harness({ wsWorks: true, micWorks: false, sr: true });
     const call = g.window.EngdocVoice.start(Object.assign({ mode: 'chat' }, cb('B', events)));
-    await new Promise(r => setTimeout(r, 150));
+    await new Promise(r => setTimeout(r, 700));
     console.log('   engine:', call.engine);
     console.log('  ', events.join('\n    '));
     call.stop();

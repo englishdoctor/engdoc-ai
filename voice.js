@@ -81,10 +81,10 @@
           onTick = fire(cb, 'onTick'), onFallback = fire(cb, 'onFallback');
 
     let stopped = false, ended = false, ws = null, ready = false, everReady = false;
-    let micCtx = null, micNode = null, micSrc = null, stream = null, muted = false;
+    let micCtx = null, micNode = null, micSrc = null, stream = null, muted = false, speakingNow = false;
     let outCtx = null, outGain = null, nextStart = 0, sources = new Set();
     let token = null, setup = null, handle = null, resumeWatch = null;
-    let reconnects = 0, lastUser = '', aiText = '', startedAt = 0;
+    let reconnects = 0, lastUser = '', aiText = '', startedAt = 0, lastVoiceAt = 0, heardVoice = false;
 
     const state = s => { if (!stopped) onState(s); };
 
@@ -109,15 +109,36 @@
       outGain = outCtx.createGain(); outGain.gain.value = 1; outGain.connect(outCtx.destination);
     }
 
+    async function getMic() {
+      const tries = [
+        { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } },
+        { audio: true }
+      ];
+      let lastErr;
+      for (const constraints of tries) {
+        try { return await navigator.mediaDevices.getUserMedia(constraints); }
+        catch (e) { lastErr = e; await new Promise(r => setTimeout(r, 250)); }
+      }
+      throw lastErr;
+    }
+
     async function openMic() {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
+      stream = await getMic();
       micCtx = new AudioContext({ sampleRate: 16000 });
       const rate = micCtx.sampleRate || 48000;
+      const trace = msg => { if (opts.debug && typeof opts.debug === 'function') opts.debug(msg); };
       const send = chunk => {
         if (stopped || muted || !ws || ws.readyState !== 1 || !ready) return;
-        onLevel(Math.min(1, rms(chunk) * 6));
+        const level = rms(chunk);
+        onLevel(Math.min(1, level * 6));
+        // Noise gate: a silent room still has hiss; sending it makes the model
+        // think the learner is mumbling. Below the gate we send nothing.
+        if (level < (opts.gate || 0.008)) return;
+        lastVoiceAt = Date.now();
+        if (!heardVoice) { heardVoice = true; trace('mic: first voice detected'); }
+        // If the model is still talking, our audio already interrupts it. If it
+        // was mid-turn and silent, an audioStreamEnd makes it answer sooner.
+        if (speakingNow) { speakingNow = false; onState('listening'); }
         const f = resample(chunk, rate, 16000);
         const i16 = new Int16Array(f.length);
         for (let i = 0; i < f.length; i++) i16[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
@@ -138,6 +159,11 @@
         micNode.onaudioprocess = ev => send(new Float32Array(ev.inputBuffer.getChannelData(0)));
         micSrc.connect(micNode); micNode.connect(micCtx.destination);
       }
+      try {
+        const tracks = stream.getAudioTracks();
+        trace('mic ✓ ' + tracks.length + ' track' + (tracks[0] && tracks[0].label ? ' (' + tracks[0].label + ')' : '') +
+          ' · ' + micCtx.sampleRate + 'Hz → 16kHz · worklet ' + (micCtx.audioWorklet ? 'on' : 'fallback'));
+      } catch (e) {}
     }
 
     async function getToken() {
@@ -179,9 +205,8 @@
         let msg; try { msg = JSON.parse(raw); } catch (e) { return; }
 
         if (msg.setupComplete) {
-          ready = true; everReady = true; reconnects = 0;
+          ready = true; everReady = true; reconnects = 0; if (!startedAt) startedAt = Date.now();
           clearTimeout(resumeWatch);
-          if (!startedAt) startedAt = Date.now();
           state(muted ? 'muted' : 'listening');
           return;
         }
@@ -203,7 +228,7 @@
                 const m = /rate=(\d+)/.exec(mt); const rate = m ? Number(m[1]) : 24000;
                 let f = toF32(unb64(p.inlineData.data));
                 if (rate !== 24000) f = resample(f, rate, 24000);
-                if (aiText === '') state('speaking');
+                if (aiText === '') { speakingNow = true; state('speaking'); }
                 playChunk(f);
               }
             } else if (typeof p.text === 'string' && p.text.trim()) {
@@ -218,6 +243,7 @@
             aiText += sc.outputTranscription.text; onAi(aiText.trim(), false);
           }
           if (sc.turnComplete) {
+            speakingNow = false;
             if (lastUser.trim()) { onUser(lastUser.trim(), true); lastUser = ''; }
             if (aiText.trim()) { onAi(aiText.trim(), true); aiText = ''; }
             state(muted ? 'muted' : 'listening');
@@ -323,6 +349,10 @@
           } catch (e) {}
         }
       },
+      tap() {
+        try { if (outCtx) outCtx.resume(); } catch (e) {}
+        try { if (micCtx) micCtx.resume(); } catch (e) {}
+      },
       stop() { finish('ended'); },
       close() { finish('ended'); }
     };
@@ -368,6 +398,7 @@
       rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
       let finalText = '';
       rec.onresult = e => {
+        lastHeard = Date.now();
         let interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const t = e.results[i][0].transcript;
@@ -383,7 +414,7 @@
         listening = false;
         if (stopped) return;
         const said = finalText.trim();
-        if (!said) { state(); setTimeout(startListen, 350); return; }
+        if (!said) { state(); setTimeout(() => { if (!stopped && !speaking && !muted) startListen(); }, 250); return; }
         onUser(said, true);
         answer(said);
       };
@@ -409,6 +440,23 @@
       }
     }
 
+    // Hands-free fallback for browsers whose speech recognition stops after each
+    // phrase: open the mic once and keep it running; if it goes quiet for a while
+    // after the learner spoke, restart it instead of staying deaf.
+    let handsFree = false, watch = null, lastHeard = 0;
+    function startWatch() {
+      clearInterval(watch);
+      watch = setInterval(() => {
+        if (stopped || muted || speaking || !handsFree) return;
+        if (Date.now() - lastHeard > 1500) { lastHeard = Date.now(); restart(); }
+      }, 3000);
+    }
+    function restart() {
+      try { if (rec) rec.abort(); } catch (e) {}
+      listening = false;
+      setTimeout(() => { if (!stopped && handsFree && !speaking && !muted) startListen(); }, 120);
+    }
+
     (async () => {
       onState('connecting');
       try {
@@ -419,17 +467,17 @@
         const reply = String(out.reply || '').trim() || 'Hi! Let us practise English together. Tell me about your day.';
         messages.push({ role: 'model', text: reply });
         onAi(reply, true);
-        speak(reply, () => setTimeout(startListen, 300));
+        // Chrome/Safari block speech recognition until the user taps once.
+        onState('tap');
+        speak(reply, () => { handsFree = true; startListen(); startWatch(); });
       } catch (e) {
-        // No AI available (missing key, quota, network): keep the call screen up
-        // so the learner can read the explanation instead of being kicked out.
         onError(e); onState('idle');
       }
     })();
 
     function finish(reason) {
       if (stopped) return;
-      stopped = true; clearInterval(timer);
+      stopped = true; clearInterval(timer); clearInterval(watch);
       try { if (rec) rec.abort(); } catch (e) {}
       try { speechSynthesis.cancel(); } catch (e) {}
       onEnd(reason || 'ended');
@@ -440,9 +488,11 @@
       setMute(m) {
         muted = !!m;
         if (muted) { try { if (rec) rec.abort(); } catch (e) {} listening = false; }
-        else startListen();
+        else { handsFree = true; startListen(); }
         state();
       },
+      // A tap from the UI that (re)opens the microphone — required by Safari/Chrome.
+      tap() { handsFree = true; lastHeard = Date.now(); startListen(); startWatch(); },
       hint(text) { messages.push({ role: 'user', text: '(' + String(text).slice(0, 200) + ')' }); },
       stop() { finish('ended'); },
       close() { finish('ended'); }
@@ -465,6 +515,7 @@
       const handle = {
         setMute(m) { if (impl && impl.setMute) impl.setMute(m); },
         hint(t) { if (impl && impl.hint) impl.hint(t); },
+        tap() { if (impl && impl.tap) impl.tap(); },
         stop() { disposed = true; if (impl) impl.stop(); },
         get engine() { return impl ? impl.engine : 'live'; }
       };

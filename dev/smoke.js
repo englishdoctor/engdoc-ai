@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 let JSDOM;
-try { ({ JSDOM } = require('jsdom')); }
+try { ({ JSDOM } = require(process.env.JSDOM_PATH || 'jsdom')); }
 catch (e) {
   console.log('This test needs jsdom:  npm i jsdom   (then run: node dev/smoke.js)');
   process.exit(0);
@@ -39,7 +39,7 @@ function makeWindow(htmlFile, hash) {
   w.scrollTo = () => {};
   w.HTMLElement.prototype.scrollIntoView = () => {};
   if (!w.navigator.mediaDevices) Object.defineProperty(w.navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.reject(new Error('no mic in test')) } });
-  ['content.js', 'voice.js', 'app.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  ['content.js', 'ielts.js', 'voice.js', 'app.js'].forEach(f => w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8')));
   return { w, dom, spoken };
 }
 
@@ -58,7 +58,7 @@ function makeWindow(htmlFile, hash) {
   }
 
   console.log('3) every voice route opens a call overlay');
-  for (const r of ['voice-daily', 'voice-say', 'voice-ielts1', 'voice-ielts3', 'voice-ielts1-food', 'voice-ielts3-c1', 'voice-card-c3', 'voice-f1', 'voice-a6']) {
+  for (const r of ['voice-daily', 'voice-say', 'voice-ielts1', 'voice-ielts2', 'voice-ielts3', 'voice-ielts1-food', 'voice-ielts1-learning', 'voice-ielts3-p5', 'voice-ielts3-p50', 'voice-card-c3', 'voice-card-c50', 'voice-f1', 'voice-a6']) {
     A.w.eval(`location.hash='${r}'`);
     await new Promise(x => setTimeout(x, 30));
     const ov = A.w.document.querySelector('section.call');
@@ -66,6 +66,32 @@ function makeWindow(htmlFile, hash) {
     if (ov) { ov.querySelector('#cMin').click(); }
     await new Promise(x => setTimeout(x, 20));
   }
+
+  console.log('3b) IELTS lists hold 50 samples each');
+  for (const r of ['ielts1', 'ielts2', 'ielts3']) {
+    A.w.eval(`location.hash='${r}'`);
+    await new Promise(x => setTimeout(x, 30));
+    const d = A.w.document;
+    const rows = A.w.eval(r === 'ielts1' ? 'IELTS.part1.length' : r === 'ielts2' ? 'IELTS.part2.length' : 'IELTS.part3.length');
+    const shown = d.querySelectorAll('#iqList .card, #cqList .unit').length;
+    const count = (d.querySelector('#iqCount') || d.querySelector('#cqCount') || {}).textContent;
+    log(r, '→ bank:', rows, '| rows rendered:', shown, '|', count);
+    // search filter
+    const box = d.querySelector('#iq') || d.querySelector('#cq');
+    box.value = 'food';
+    box.dispatchEvent(new A.w.Event('input'));
+    const filtered = d.querySelectorAll('#iqList .card, #cqList .unit').length;
+    log('   search "food" →', filtered, 'row(s)');
+  }
+
+  console.log('3c) typed IELTS practice from a topic + examiner seed question');
+  A.w.eval("location.hash='#ielts1-chat-food'");
+  await new Promise(x => setTimeout(x, 80));
+  log('chat screen:', /IELTS Part 1/.test(A.w.document.getElementById('app').innerHTML),
+      '| first examiner line:', (A.w.document.querySelector('.m.ai') || {}).textContent ? A.w.document.querySelector('.m.ai').textContent.slice(0, 80) : '(none)');
+  A.w.eval("location.hash='#ielts3-chat-p9'");
+  await new Promise(x => setTimeout(x, 80));
+  log('part 3 chat:', /IELTS Part 3/.test(A.w.document.getElementById('app').innerHTML));
 
   console.log('4) drive a chat call: mute, help, type, end → report');
   A.w.eval("location.hash='#voice-f1'");
