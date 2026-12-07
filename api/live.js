@@ -212,7 +212,7 @@ async function mintToken(key, model, setup) {
   // liveConnectConstraints — the REST API rejects that name). With no
   // fieldMask, the whole setup is locked into the token, so the browser must
   // send exactly the same frame (we hand it back in the response).
-  let last = 'token_mint_failed';
+  let last = 'token_mint_failed', lastStatus = 0, lastKind = 'other';
   for (const cfg of variants(setup)) {
     const body = {
       uses: 1,
@@ -227,15 +227,16 @@ async function mintToken(key, model, setup) {
     });
     if (r.ok) {
       const j = await r.json();
-      return { token: j.name, expire: j.expireTime, setup: body.bidiGenerateContentSetup };
+      return { token: j.name, expire: j.expireTime, setup: body.bidiGenerateContentSetup, shape: Object.keys(cfg).length };
     }
     last = await googleError(r);
+    lastStatus = r.status;
+    lastKind = /JSON payload|Unknown name|Cannot find field|Invalid JSON|schema/i.test(last) ? 'schema' : 'other';
     // Invalid key / API not enabled: retrying other shapes cannot help.
     if (r.status === 401 || r.status === 403) break;
-    // 400 with a field-name complaint means this shape is wrong, not the key:
-    // keep trying the simpler shapes.
+    // A schema complaint means this shape is wrong, not the key: try simpler ones.
   }
-  return { error: last };
+  return { error: last, status: lastStatus, kind: lastKind };
 }
 
 module.exports = async (req, res) => {
@@ -253,6 +254,22 @@ module.exports = async (req, res) => {
       res.status(200).json({ ok: true, avg_ms: Math.round(latency.samples.reduce((a, b) => a + b, 0) / latency.samples.length) });
       return;
     }
+  }
+
+  // Which code is actually deployed? (no secrets) — handy right after a merge.
+  if (req.method === 'GET' && /\/api\/health/.test(req.url || '')) {
+    const sha = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT || '';
+    res.status(200).json({
+      app: 'Engdoc.ai', ok: true,
+      commit: sha ? sha.slice(0, 7) : 'unknown (not on Vercel?)',
+      ref: process.env.VERCEL_GIT_COMMIT_REF || '',
+      token_field: 'bidiGenerateContentSetup',
+      voice_default: DEFAULT_VOICE,
+      models: LIVE_MODELS.slice(0, 4),
+      key_set: !!key,
+      now: new Date().toISOString()
+    });
+    return;
   }
 
   // Diagnostics: open https://YOUR-APP/api/live in a browser.
@@ -275,6 +292,10 @@ module.exports = async (req, res) => {
       }
       const t = await mintToken(key, m.model, buildSetup({ mode: 'chat', level: 'elementary', topic: 'your hometown' }, m.model));
       out.ephemeral_token = t.error ? t.error : 'OK, voice chat can start';
+      if (t.error && t.kind === 'schema') {
+        out.hint = 'Google rejected the token schema. The app stays usable in relay mode. ' +
+          'If you just changed api/live.js, make sure the deployment is the newest commit (check /api/health).';
+      }
     } catch (e) {
       out.problem = 'Network error reaching Google: ' + String((e && e.message) || e).slice(0, 200);
     }
@@ -296,8 +317,10 @@ module.exports = async (req, res) => {
     const t = await mintToken(key, m.model, setup);
     if (t.error) {
       console.error('Engdoc live token failed:', t.error);
-      const notAllowed = /permission|not.?allowed|403|unsupported|invalid/i.test(t.error);
-      res.status(notAllowed ? 403 : 502).json({ error: 'token', detail: t.error });
+      // 400/schema = this key cannot mint constrained tokens (yet): the app will
+      // fall back to relay mode, so this is not a server fault.
+      const soft = t.kind === 'schema' || /permission|not.?allowed|403/i.test(t.error);
+      res.status(soft ? 403 : 502).json({ error: soft ? 'live_unsupported' : 'token', detail: t.error });
       return;
     }
     res.status(200).json({
