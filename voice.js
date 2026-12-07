@@ -439,14 +439,21 @@
 
     let stopped = false, rec = null, listening = false, muted = false, speaking = false;
     const messages = [];
+    const wantFemale = !!(opts.voice && /^(Aoede|Kore|Leda|Zephyr)$/.test(opts.voice));
     const startedAt = Date.now();
     let voices = [];
     const loadV = () => { try { voices = speechSynthesis.getVoices(); } catch (e) {} };
     loadV(); if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = loadV;
 
     const timer = setInterval(() => onTick(Math.floor((Date.now() - startedAt) / 1000)), 1000);
-    const pickVoice = lang => voices.find(v => v.lang.replace('_', '-') === lang)
-      || voices.find(v => v.lang.replace('_', '-').startsWith(lang.slice(0, 2))) || null;
+    // Prefer a female system voice when the learner picked a female coach, so the
+    // relay fallback sounds like the same person as the Live API voice.
+    const FEMALE_HINT = /female|woman|zira|samantha|susan|karen|moira|tessa|fiona|google uk english female|google us english/i;
+    const pickVoice = lang => {
+      const same = voices.filter(v => v.lang.replace('_', '-').startsWith(lang.slice(0, 2)));
+      const fem = same.filter(v => FEMALE_HINT.test(v.name + ' ' + v.voiceURI));
+      return (wantFemale && fem[0]) || same[0] || voices.find(v => v.lang.replace('_', '-') === lang) || null;
+    };
 
     const state = () => onState(muted ? 'muted' : speaking ? 'speaking' : listening ? 'listening' : 'idle');
 
@@ -471,7 +478,7 @@
     function startListen() {
       if (stopped || !SR || muted) return;
       try { rec = new SR(); } catch (e) { return; }
-      rec.lang = opts.langRec || 'en-US';
+      rec.lang = opts.langRec || 'en-IN';
       rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
       let finalText = '';
       rec.onresult = e => {

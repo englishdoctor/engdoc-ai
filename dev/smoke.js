@@ -105,6 +105,19 @@ function makeWindow(htmlFile, hash) {
     log('state:', call().querySelector('#cState').textContent.trim().slice(0, 50));
     log('relay note shown:', call().querySelector('#cHint').textContent.slice(0, 30));
     log('hash (call opened over its parent):', A.w.location.hash);
+    // fully hands-free: no tap needed, hint says so, mute is the only gate
+    log('hands-free hint:', /হ্যান্ডস-ফ্রি/.test(call().querySelector('#cHint').textContent));
+    log('buttons:', [...call().querySelectorAll('.callCtl button')].map(b => b.id).join(','));
+    // female voice can be selected and saved
+    A.w.eval("location.hash='#me'");
+    await new Promise(x => setTimeout(x, 60));
+    const sel = doc.querySelector('#vce');
+    log('female options:', [...sel.querySelectorAll('optgroup')].map(g => g.label + ':' + g.children.length).join(' | '));
+    sel.value = 'Aoede'; sel.dispatchEvent(new A.w.Event('change'));
+    log('saved voice:', A.w.eval("JSON.parse(localStorage.getItem('engdoc-v1')).voice"));
+    log('female shortcut buttons:', !!doc.querySelector('#vceFem'), !!doc.querySelector('#vceMale'));
+    A.w.eval("location.hash='#voice-f1'");
+    await new Promise(x => setTimeout(x, 60));
     // hold ("I'm still talking") toggle
     const hb = call().querySelector('#cHold');
     hb.click(); log('hold on:', hb.className, '| hint:', call().querySelector('#cHint').textContent.slice(0, 26));
